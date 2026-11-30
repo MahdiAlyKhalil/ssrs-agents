@@ -1,0 +1,656 @@
+import asyncio
+import json
+import re
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import FastAPI, Form, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.middleware.sessions import SessionMiddleware
+
+from . import auth, db, index, knowledge, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, usage
+from .config import (SSRS_ROOT, HOST, PORT, MAX_PARALLEL, WATCH_EVERY, REPORT_SERVERS, PUBLISH_SERVER, RETRO_DAYS,
+                     CONDENSE_AT, LIBRARY, LIBRARY_SRC, SQL_SERVERS, SITE)
+
+HERE = Path(__file__).parent
+app = FastAPI(title="SSRS Analytics Team", docs_url=None, redoc_url=None, openapi_url=None)
+app.middleware("http")(auth.middleware)                      # inner
+app.add_middleware(SessionMiddleware, secret_key=auth.secret_key(), session_cookie="ssrs_team",
+                   max_age=12 * 3600, same_site="strict")    # outer (runs first)
+app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+tpl = Jinja2Templates(directory=HERE / "templates")
+tpl.env.globals["sql_servers"] = SQL_SERVERS
+tpl.env.globals["sql_login"] = SITE.get("sql_login", "")
+MODELS = ["sonnet", "opus", "haiku"]
+ALL_TOOLS = ["Read", "Glob", "Grep", "Write", "Edit", "ReportIndex", "SqlReadOnly"]
+NIGHTLY_HOUR = 2   # in-app incremental index refresh (no OS scheduled task)
+
+
+def _ago(ts):
+    if not ts:
+        return ""
+    d = int(time.time()) - int(ts)
+    for n, s in ((86400, "d"), (3600, "h"), (60, "m")):
+        if d >= n:
+            return f"{d // n}{s} ago"
+    return "just now"
+
+
+tpl.env.filters["ago"] = _ago
+tpl.env.filters["clock"] = lambda ts: time.strftime("%d %b %H:%M", time.localtime(ts)) if ts else ""
+tpl.env.filters["k"] = lambda n: f"{(n or 0) / 1000:.1f}k" if (n or 0) >= 1000 else str(n or 0)
+tpl.env.filters["fromjson"] = lambda s: json.loads(s or "[]")
+tpl.env.filters["q"] = lambda s: quote(s or "", safe="")
+
+
+def fmt_ms(ms):
+    ms = int(ms or 0)
+    if ms < 1000:
+        return f"{ms} ms"
+    if ms < 60000:
+        return f"{ms / 1000:.1f} s"
+    return f"{ms // 60000} min {ms % 60000 // 1000:02d} s"
+
+
+tpl.env.globals["fmt_ms"] = fmt_ms
+
+
+async def _index_then_usage():
+    index.start_background()
+    while index.status["running"]:
+        await asyncio.sleep(10)
+    usage.start_background()      # needs fresh share hashes to match deployed reports
+
+
+async def _nightly():
+    last_day = None
+    while True:
+        await asyncio.sleep(300)
+        lt = time.localtime()
+        if lt.tm_hour == NIGHTLY_HOUR and last_day != lt.tm_yday:
+            last_day = lt.tm_yday
+            await _index_then_usage()
+
+
+async def _watch_loop():
+    """Follow test links in the report server's execution log and tell the manager about new runs."""
+    while True:
+        await asyncio.sleep(WATCH_EVERY)
+        try:
+            await asyncio.to_thread(publish.watch)
+        except Exception as e:
+            print("publish.watch failed:", e)
+
+
+async def _retro_loop():
+    """Weekly: the manager reviews the week's feedback/costs and proposes lessons (humans approve)."""
+    while RETRO_DAYS > 0:
+        await asyncio.sleep(3600)
+        try:
+            last = db.one("select v from meta where k='last_retro'")
+            last = int(last["v"]) if last else 0
+            if not last:   # first install: start the clock now instead of running immediately
+                db.x("insert or replace into meta values('last_retro', ?)", (str(db.now()),))
+                continue
+            busy = db.one("select count(*) n from tasks where created>?", (last,))["n"]
+            if time.time() - last >= RETRO_DAYS * 86400 and busy and time.localtime().tm_hour >= 7:
+                await orchestrator.run_retro("weekly schedule")
+        except Exception as e:
+            print("retro failed:", e)
+
+
+@app.on_event("startup")
+async def _startup():
+    db.init()
+    site.render_library(LIBRARY_SRC, LIBRARY)    # library/ with site tokens filled -> data/library
+    seed.seed()
+    index.init()
+    usage.init()
+    if index.needs_rebuild():        # first run, interrupted build, or parser upgraded
+        orchestrator.spawn(_index_then_usage())
+    elif (usage.last_sync() or 0) < time.time() - 20 * 3600:   # usage data stale (e.g. server was off overnight)
+        usage.start_background()
+    orchestrator.spawn(_nightly())
+    orchestrator.spawn(_watch_loop())
+    orchestrator.spawn(_retro_loop())
+
+
+def ctx(request, **kw):
+    u = request.state.user
+    kw["agents"] = db.q("select * from agents where enabled=1 order by can_delegate desc, id")
+    for a in kw["agents"]:
+        a["st"] = runner.state(a["id"])
+    kw["pending"] = db.one("select count(*) n from approvals where status='pending'")["n"]
+    kw["proposed_lessons"] = db.one("select count(*) n from lessons where status='proposed'")["n"]
+    kw["path"] = request.url.path
+    kw["user"] = u
+    kw["can"] = lambda role: auth.can(u, role)
+    kw["ix"] = index.status
+    return kw
+
+
+def render(request, name, **kw):
+    return tpl.TemplateResponse(request, name, ctx(request, **kw))
+
+
+def uname(request):
+    return request.state.user["username"] if request.state.user else None
+
+
+def today_usage(where="", args=()):
+    start = int(time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1)))
+    return db.one(f"""select coalesce(sum(input_tokens+cache_create),0) inp, coalesce(sum(output_tokens),0) outp,
+                      coalesce(sum(cache_read),0) cr, count(*) runs from usage where ts>=? {where}""",
+                  (start,) + tuple(args))
+
+
+# ---------- auth ----------
+@app.get("/login", response_class=HTMLResponse)
+def login_form(request: Request, next: str = "/", error: str = ""):
+    return tpl.TemplateResponse(request, "login.html", {"next": next, "error": error, "setup": False})
+
+
+@app.post("/login")
+def login_post(request: Request, username: str = Form(...), password: str = Form(...), next: str = Form("/")):
+    u, err = auth.login(username, password)
+    if not u:
+        return RedirectResponse(f"/login?error={quote(err)}&next={quote(next)}", status_code=303)
+    auth.start_session(request, u)
+    return RedirectResponse(next if next.startswith("/") and not next.startswith("//") else "/", status_code=303)
+
+
+@app.get("/logout")
+def logout(request: Request):
+    request.session.clear()
+    return RedirectResponse("/login")
+
+
+@app.get("/setup", response_class=HTMLResponse)
+def setup_form(request: Request, error: str = ""):
+    return tpl.TemplateResponse(request, "login.html", {"next": "/", "error": error, "setup": True})
+
+
+@app.post("/setup")
+def setup_post(request: Request, username: str = Form(...), password: str = Form(...), display: str = Form("")):
+    if auth.user_count() > 0:
+        return RedirectResponse("/login", status_code=303)
+    try:
+        uid = auth.create_user(username, password, "admin", display)
+    except ValueError as e:
+        return RedirectResponse(f"/setup?error={quote(str(e))}", status_code=303)
+    auth.start_session(request, db.one("select * from users where id=?", (uid,)))
+    return RedirectResponse("/", status_code=303)
+
+
+@app.get("/account", response_class=HTMLResponse)
+def account(request: Request, msg: str = ""):
+    return render(request, "account.html", msg=msg)
+
+
+@app.post("/account/password")
+def account_pw(request: Request, current: str = Form(...), new: str = Form(...)):
+    u = request.state.user
+    if not auth.check_pw(current, u["pw_hash"]):
+        return RedirectResponse("/account?msg=" + quote("Current password is wrong"), status_code=303)
+    if len(new) < 10:
+        return RedirectResponse("/account?msg=" + quote("New password must be at least 10 characters"), status_code=303)
+    db.x("update users set pw_hash=? where id=?", (auth.hash_pw(new), u["id"]))
+    auth.start_session(request, db.one("select * from users where id=?", (u["id"],)))
+    return RedirectResponse("/account?msg=" + quote("Password changed"), status_code=303)
+
+
+@app.get("/users", response_class=HTMLResponse)
+def users(request: Request, msg: str = ""):
+    return render(request, "users.html", rows=db.q("select * from users order by username"), roles=auth.ROLES, msg=msg)
+
+
+@app.post("/users/new")
+def users_new(username: str = Form(...), password: str = Form(...), role: str = Form("member"), display: str = Form("")):
+    try:
+        auth.create_user(username, password, role, display)
+        msg = f"User {username} created"
+    except ValueError as e:
+        msg = str(e)
+    return RedirectResponse("/users?msg=" + quote(msg), status_code=303)
+
+
+@app.post("/users/{uid}/update")
+def users_update(request: Request, uid: int, role: str = Form(...), active: str = Form(""), password: str = Form("")):
+    me = request.state.user
+    if uid == me["id"] and (role != "admin" or not active):
+        return RedirectResponse("/users?msg=" + quote("You can't demote or disable yourself"), status_code=303)
+    if role not in auth.ROLES:
+        return RedirectResponse("/users", status_code=303)
+    db.x("update users set role=?, active=? where id=?", (role, int(bool(active)), uid))
+    if password:
+        if len(password) < 10:
+            return RedirectResponse("/users?msg=" + quote("Password must be at least 10 characters"), status_code=303)
+        db.x("update users set pw_hash=? where id=?", (auth.hash_pw(password), uid))
+    return RedirectResponse("/users?msg=" + quote("Saved"), status_code=303)
+
+
+# ---------- dashboard ----------
+@app.get("/", response_class=HTMLResponse)
+def dashboard(request: Request):
+    tasks = db.q("""select t.*, a.name aname, a.emoji from tasks t join agents a on a.id=t.to_agent
+                    order by t.id desc limit 8""")
+    approvals = db.q("select ap.*, a.name aname from approvals ap join agents a on a.id=ap.agent_id "
+                     "where status='pending' order by ap.id desc")
+    return render(request, "dashboard.html", tasks=tasks, approvals=approvals, usage=today_usage(),
+                  ssrs=SSRS_ROOT, slots=MAX_PARALLEL, istats=index.stats())
+
+
+@app.get("/frag/roster", response_class=HTMLResponse)
+def frag_roster(request: Request):
+    return render(request, "_roster.html")
+
+
+# ---------- agent chat ----------
+def _agent(aid):
+    return db.one("select * from agents where id=?", (aid,))
+
+
+@app.get("/agents/{aid}", response_class=HTMLResponse)
+def chat(request: Request, aid: int):
+    a = _agent(aid)
+    if not a:
+        return RedirectResponse("/")
+    return render(request, "agent.html", agent=a, st=runner.state(aid), usage=today_usage("and agent_id=?", (aid,)),
+                  condense_at=CONDENSE_AT, lessons=len(knowledge.for_agent(a["key"])))
+
+
+# Manager chat = plain English only: hide delegate/approval/... blocks, tool lines and team plumbing.
+# (Everything stays in the DB; full detail is on the Tasks page.)
+_PLUMBING = ("➡ Task", "✅ Batch finished", "📄 Copy #", "Control block ignored", "Delegation skipped",
+             "Delegation to ", "🔁 Weekly retro", "Only delegating", "Only the manager", "Approval not raised",
+             "Approval ignored", "prompt_change", "Lesson not added", "Promotion request passed", "🔧 Publication")
+
+
+def _plain(rows):
+    out = []
+    for m in rows:
+        if m["role"] == "tool":
+            continue
+        c = m["content"] or ""
+        if m["role"] == "assistant":
+            c = re.sub(r"\n{3,}", "\n\n", orchestrator.BLOCK.sub("", c)).strip()
+            if not c:
+                continue
+        elif m["role"] == "system":
+            if c.startswith(_PLUMBING):
+                continue
+            if c.startswith("🗜"):
+                c = c.split("\n", 1)[0]
+        out.append({**m, "content": c})
+    return out
+
+
+@app.get("/agents/{aid}/messages", response_class=HTMLResponse)
+def messages(request: Request, aid: int):
+    rows = db.q("select * from (select * from messages where agent_id=? order by id desc limit 200) order by id", (aid,))
+    a = db.one("select can_delegate from agents where id=?", (aid,))
+    plain = bool(a and a["can_delegate"])
+    if plain:
+        rows = _plain(rows)
+    return tpl.TemplateResponse(request, "_messages.html", {"msgs": rows, "st": runner.state(aid), "plain": plain,
+                                                            "aid": aid, "held": plain and auth.can(request.state.user, "member") and orchestrator.held(aid)})
+
+
+@app.post("/agents/{aid}/continue", response_class=HTMLResponse)
+async def continue_held(request: Request, aid: int):
+    if orchestrator.held(aid):
+        orchestrator.spawn(orchestrator.continue_held(aid, uname(request)))
+        await asyncio.sleep(0.3)
+    return messages(request, aid)
+
+
+@app.post("/agents/{aid}/send", response_class=HTMLResponse)
+async def send(request: Request, aid: int, text: str = Form(...)):
+    text = text.strip()
+    if text:
+        who = request.state.user
+        orchestrator.drop_held(aid)   # a new instruction replaces any paused step (the manager decides afresh)
+        db.add_message(aid, "user", text, user=who["display"] or who["username"])
+        orchestrator.spawn(orchestrator.dispatch(aid, f"[{who['display'] or who['username']}]: {text}", 0))
+    return messages(request, aid)
+
+
+@app.post("/agents/{aid}/stop")
+def stop(request: Request, aid: int):
+    runner.stop(aid)
+    db.add_message(aid, "system", f"⏹ Stopped by {uname(request)}.")
+    return PlainTextResponse("ok")
+
+
+@app.post("/agents/{aid}/reset")
+def reset(request: Request, aid: int):
+    db.x("update agents set session_id=null where id=?", (aid,))
+    db.add_message(aid, "system", f"— new conversation started by {uname(request)} (agent memory of earlier chat cleared) —")
+    return RedirectResponse(f"/agents/{aid}", status_code=303)
+
+
+# ---------- agent edit / create ----------
+@app.get("/agents/{aid}/edit", response_class=HTMLResponse)
+def edit_form(request: Request, aid: int):
+    return render(request, "agent_edit.html", a=_agent(aid), models=MODELS, all_tools=ALL_TOOLS, new=False)
+
+
+@app.get("/new-agent", response_class=HTMLResponse)
+def new_form(request: Request):
+    blank = dict(id=0, key="", name="", title="", emoji="🤖", model="sonnet", tools="Read,Glob,Grep,ReportIndex",
+                 can_delegate=0, system_prompt=seed.COMMON + "\n" + seed.LEARNING_TEXT, enabled=1)
+    return render(request, "agent_edit.html", a=blank, models=MODELS, all_tools=ALL_TOOLS, new=True)
+
+
+@app.post("/agents/{aid}/edit")
+def edit_save(aid: int, name: str = Form(...), title: str = Form(""), emoji: str = Form("🤖"),
+              model: str = Form("sonnet"), tools: list[str] = Form([]), can_delegate: str = Form(""),
+              enabled: str = Form(""), system_prompt: str = Form(""), key: str = Form("")):
+    t = ",".join(x for x in tools if x in ALL_TOOLS)
+    cd, en = int(bool(can_delegate)), int(bool(enabled))
+    if model not in MODELS:
+        model = "sonnet"
+    if aid == 0:
+        key = "".join(c for c in (key or name).lower().replace(" ", "_") if c.isalnum() or c == "_")
+        if not key or db.one("select id from agents where key=?", (key,)):
+            return PlainTextResponse("Agent key missing or already used", status_code=400)
+        aid = db.x("insert into agents(key,name,title,emoji,model,tools,can_delegate,system_prompt,enabled) "
+                   "values(?,?,?,?,?,?,?,?,?)", (key, name, title, emoji, model, t, cd, system_prompt, en))
+    else:
+        db.x("update agents set name=?,title=?,emoji=?,model=?,tools=?,can_delegate=?,system_prompt=?,enabled=?, "
+             "session_id=null where id=?", (name, title, emoji, model, t, cd, system_prompt, en, aid))
+    return RedirectResponse(f"/agents/{aid}", status_code=303)
+
+
+# ---------- report library (index) ----------
+@app.get("/library", response_class=HTMLResponse)
+def library(request: Request, q: str = "", company: str = "", copies: str = "", page: int = 1):
+    rows, total = ([], 0)
+    st = index.stats()
+    if st.get("files"):
+        rows, total = index.search(q, company, bool(copies), 50, (max(page, 1) - 1) * 50)
+    dep = usage.status_for_files([r for r in rows if r.get("path")]) if rows else {}
+    return render(request, "library.html", rows=rows, total=total, q=q, company=company, copies=copies, page=page,
+                  companies=index.companies() if st.get("files") else [], istats=st, dep=dep)
+
+
+@app.get("/frag/indexstatus", response_class=HTMLResponse)
+def frag_indexstatus(request: Request):
+    return render(request, "_indexstatus.html", istats=index.stats())
+
+
+@app.post("/library/reindex")
+def reindex():
+    index.start_background()
+    return RedirectResponse("/library", status_code=303)
+
+
+@app.get("/library/view", response_class=HTMLResponse)
+def library_view(request: Request, path: str):
+    try:
+        reports.ensure_readable(path)
+        parsed = rdl.summary(rdl.parse(path), max_sql=20000)
+        issues = rdl.lint(path)
+    except Exception as e:
+        return render(request, "report_view.html", path=path, error=str(e), p=None, issues=[], meta=None)
+    return render(request, "report_view.html", path=path, error="", p=parsed, issues=issues, meta=index.details(path),
+                  use=usage.for_report(path))
+
+
+# ---------- report usage (SSRS execution logs) ----------
+@app.get("/reportusage", response_class=HTMLResponse)
+def reportusage(request: Request, kind: str = "top", days: int = 60, server: str = "", folder: str = ""):
+    days = max(1, min(days, 3650))
+    return render(request, "reportusage.html", s=usage.summary(days), daily=usage.daily(days),
+                  rows=usage.overview(kind, days, server, folder, 200), kind=kind, days=days, server=server,
+                  folder=folder, synced=usage.last_sync(), st=usage.status)
+
+
+@app.get("/reportusage/view", response_class=HTMLResponse)
+def reportusage_view(request: Request, server: str, item: str, days: int = 60):
+    c = index.conn()
+    try:
+        d = c.execute("select path from deployed where server=? and item_id=?", (server, item)).fetchone()
+    finally:
+        c.close()
+    rows = usage.for_report(d["path"], days) if d else []
+    r = next((x for x in rows if isinstance(x, dict) and x.get("item_id") == item), None) if isinstance(rows, list) else None
+    return render(request, "reportusage_view.html", r=r, days=days)
+
+
+@app.post("/reportusage/sync")
+def reportusage_sync():
+    usage.start_background()
+    return RedirectResponse("/reportusage", status_code=303)
+
+
+# ---------- approvals ----------
+@app.get("/approvals", response_class=HTMLResponse)
+def approvals(request: Request):
+    rows = db.q("""select ap.*, a.name aname, a.emoji, rc.original, rc.working, rc.status cstatus
+                   from approvals ap join agents a on a.id=ap.agent_id
+                   left join report_copies rc on rc.id=ap.copy_id order by (ap.status='pending') desc, ap.id desc limit 100""")
+    return render(request, "approvals.html", rows=rows)
+
+
+@app.get("/approvals/{apid}/diff", response_class=PlainTextResponse)
+def approval_diff(apid: int):
+    ap = db.one("select * from approvals where id=?", (apid,))
+    if not ap or not ap["copy_id"]:
+        return "No diff for this approval."
+    try:
+        return reports.diff(ap["copy_id"])
+    except Exception as e:
+        return f"Could not build diff: {e}"
+
+
+@app.get("/copies/{cid}/check", response_class=HTMLResponse)
+def copy_check(request: Request, cid: int):
+    c = reports.get(cid)
+    if not c:
+        return HTMLResponse("unknown copy")
+    try:
+        res = rdl.compare(c["original"], c["working"])
+    except Exception as e:
+        res = {"error": str(e)}
+    return tpl.TemplateResponse(request, "_check.html", {"r": res})
+
+
+@app.post("/approvals/{apid}/decide")
+async def decide(request: Request, apid: int, decision: str = Form(...), note: str = Form("")):
+    await orchestrator.decide(apid, decision == "approve", note, by=uname(request))
+    return RedirectResponse("/approvals", status_code=303)
+
+
+# ---------- publishing / numbering ----------
+_cache = {}
+
+
+def _cached(key, ttl, fn):
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < ttl:
+        return hit[1]
+    v = fn()
+    _cache[key] = (time.time(), v)
+    return v
+
+
+@app.get("/publishing", response_class=HTMLResponse)
+def publishing(request: Request, msg: str = "", error: str = ""):
+    rows = db.q("""select p.*, a.name aname, a.emoji from publications p left join agents a on a.id=p.agent_id
+                   order by (p.status='testing') desc, p.id desc limit 100""")
+    for r in rows:
+        r["link"] = publish.link(r) if r["status"] in ("testing", "live") else None
+    return render(request, "publishing.html", rows=rows, msg=msg, error=error, server=REPORT_SERVERS[PUBLISH_SERVER])
+
+
+@app.get("/frag/publish-ready", response_class=HTMLResponse)
+def frag_publish_ready(request: Request, fresh: int = 0):
+    if fresh:
+        _cache.pop("ready", None)
+    r = _cached("ready", 300, publish.readiness)
+    return tpl.TemplateResponse(request, "_publish_ready.html", {"r": r})
+
+
+@app.post("/publishing/{pid}/remove")
+async def publishing_remove(request: Request, pid: int):
+    try:
+        m = await asyncio.to_thread(publish.remove_test, pid, uname(request))
+        p = publish.get(pid)
+        if p and p["agent_id"]:
+            db.note(p["agent_id"], f"🗑 {uname(request)} removed the test copy of publication #{pid}. {m}")
+        return RedirectResponse(f"/publishing?msg={quote(m)}", status_code=303)
+    except Exception as e:
+        return RedirectResponse(f"/publishing?error={quote(str(e))}", status_code=303)
+
+
+@app.post("/publishing/watch")
+async def publishing_watch():
+    try:
+        await asyncio.to_thread(publish.watch)
+        return RedirectResponse("/publishing?msg=" + quote("Test runs checked."), status_code=303)
+    except Exception as e:
+        return RedirectResponse(f"/publishing?error={quote(str(e))}", status_code=303)
+
+
+@app.get("/numbering", response_class=HTMLResponse)
+def numbering_page(request: Request, show: str = "conflicts", folder: str = "", sug: str = ""):
+    a = _cached("audit", 600, numbering.audit)
+    suggestion = numbering.suggest(folder) if folder else None
+    title_chk = numbering.check_title(sug) if sug else None
+    return render(request, "numbering.html", a=a, show=show, folder=folder, suggestion=suggestion, sug=sug,
+                  title_chk=title_chk, reserved=db.q("select * from report_numbers order by reserved desc limit 50"))
+
+
+# ---------- team knowledge / scorecard ----------
+@app.get("/knowledge", response_class=HTMLResponse)
+def knowledge_page(request: Request, show: str = "", msg: str = "", error: str = ""):
+    counts = {r["status"]: r["n"] for r in db.q("select status, count(*) n from lessons group by status")}
+    show = show or ("proposed" if counts.get("proposed") else "active")
+    rows = db.q("""select l.*, a.name aname, a.emoji from lessons l left join agents a on a.id=l.agent_id
+                   where l.status=? order by l.id desc limit 300""", (show,))
+    return render(request, "knowledge.html", rows=rows, show=show, counts=counts, msg=msg, error=error,
+                  keys=[a["key"] for a in db.q("select key from agents where enabled=1 order by id")],
+                  lib=knowledge.library_files())
+
+
+@app.post("/knowledge/new")
+def knowledge_new(request: Request, text: str = Form(...), agents: str = Form("*"), tags: str = Form("")):
+    try:
+        lid = knowledge.propose(text, agents, tags, "human", status="active", by=uname(request))
+        return RedirectResponse(f"/knowledge?show=active&msg={quote(f'Lesson #{lid} added and active.')}", status_code=303)
+    except ValueError as e:
+        return RedirectResponse(f"/knowledge?error={quote(str(e))}", status_code=303)
+
+
+@app.post("/knowledge/{lid}/decide")
+def knowledge_decide(request: Request, lid: int, decision: str = Form(...), text: str = Form(""),
+                     agents: str = Form(""), note: str = Form("")):
+    r = knowledge.decide(lid, decision == "approve", uname(request), text or None, agents or None, note)
+    if r and r["agent_id"]:
+        db.note(r["agent_id"], f"💡 Lesson #{lid} {'APPROVED: the team now gets it in every run' if decision == 'approve' else 'rejected'}"
+                               f" by {uname(request)}.{(' Note: ' + note) if note else ''}")
+    return RedirectResponse("/knowledge?show=proposed", status_code=303)
+
+
+@app.post("/knowledge/{lid}/status")
+def knowledge_status(request: Request, lid: int, status: str = Form(...), text: str = Form(""), agents: str = Form("")):
+    if status in ("active", "retired"):
+        if text.strip():
+            db.x("update lessons set text=? where id=?", (text.strip(), lid))
+        if agents.strip():
+            db.x("update lessons set agents=? where id=?", (knowledge._agents_csv(agents), lid))
+        knowledge.set_status(lid, status, uname(request))
+    return RedirectResponse(f"/knowledge?show={'retired' if status == 'retired' else 'active'}", status_code=303)
+
+
+@app.get("/scorecard", response_class=HTMLResponse)
+def scorecard(request: Request, msg: str = ""):
+    weeks = knowledge.weekly(8)
+    last = db.one("select v from meta where k='last_retro'")
+    ctx_rows = db.q("select name, emoji, ctx_tokens, session_id from agents where enabled=1 order by can_delegate desc, id")
+    return render(request, "scorecard.html", weeks=weeks, per_agent=knowledge.per_agent(7), tasks=knowledge.task_rows(40),
+                  repeated=knowledge.repeated_titles(30), last_retro=int(last["v"]) if last else None, msg=msg,
+                  retro_days=RETRO_DAYS, ctx_rows=ctx_rows, condense_at=CONDENSE_AT,
+                  wmax=max([w["avg_tokens"] for w in weeks] + [1]))
+
+
+@app.post("/tasks/{tid}/rate")
+def task_rate(request: Request, tid: int, rating: int = Form(...), note: str = Form(""), back: str = Form("/scorecard")):
+    lid = orchestrator.rate_task(tid, 1 if rating > 0 else -1, note.strip(), uname(request))
+    m = f"Task #{tid} rated." + (f" Lesson draft #{lid} created from your note (approve it on Team knowledge)." if lid else "")
+    back = back if back.startswith("/") and not back.startswith("//") else "/scorecard"
+    return RedirectResponse(f"{back}{'&' if '?' in back else '?'}msg={quote(m)}", status_code=303)
+
+
+@app.post("/scorecard/retro")
+async def scorecard_retro(request: Request):
+    m = await orchestrator.run_retro(f"started by {uname(request)}")
+    return RedirectResponse(f"/scorecard?msg={quote(m)}", status_code=303)
+
+
+@app.post("/agents/{aid}/condense")
+async def agent_condense(request: Request, aid: int):
+    orchestrator.spawn(runner.condense(aid))
+    db.add_message(aid, "system", f"🗜 Condensing requested by {uname(request)}…")
+    return RedirectResponse(f"/agents/{aid}", status_code=303)
+
+
+# ---------- tasks / copies / usage ----------
+@app.get("/tasks", response_class=HTMLResponse)
+def tasks(request: Request):
+    rows = db.q("""select t.*, a.name aname, a.emoji, f.name fname from tasks t
+                   join agents a on a.id=t.to_agent left join agents f on f.id=t.from_agent
+                   order by t.id desc limit 100""")
+    return render(request, "tasks.html", rows=rows)
+
+
+@app.get("/copies", response_class=HTMLResponse)
+def copies(request: Request, error: str = ""):
+    rows = db.q("select * from report_copies order by id desc limit 100")
+    return render(request, "copies.html", rows=rows, error=error, ssrs=SSRS_ROOT)
+
+
+@app.post("/copies/new")
+def copies_new(request: Request, original: str = Form(...)):
+    try:
+        c = reports.make_copy(original)
+        db.x("update report_copies set requested_by_user=? where id=?", (uname(request), c["id"]))
+        return RedirectResponse("/copies", status_code=303)
+    except reports.ReportError as e:
+        return RedirectResponse(f"/copies?error={quote(str(e))}", status_code=303)
+
+
+@app.get("/sqllog", response_class=HTMLResponse)
+def sqllog(request: Request, status: str = ""):
+    db.x("""create table if not exists sql_log(id integer primary key autoincrement, ts integer, agent text,
+            server text, database text, sql text, status text, rows integer, ms integer)""")
+    where = {"ok": "where status='ok'", "refused": "where status like 'refused%'",
+             "error": "where status like 'error%'"}.get(status, "")
+    rows = db.q(f"select * from sql_log {where} order by id desc limit 200")
+    counts = db.one("""select count(*) n, sum(status='ok') ok, sum(status like 'refused%') refused,
+                       sum(status like 'error%') err from sql_log""")
+    return render(request, "sqllog.html", rows=rows, counts=counts, status=status)
+
+
+@app.get("/usage", response_class=HTMLResponse)
+def token_usage(request: Request):   # (not named `usage`: that would shadow the usage module)
+    per_agent = db.q("""select a.name, a.emoji, a.model, count(u.id) runs,
+        coalesce(sum(u.input_tokens+u.cache_create),0) inp, coalesce(sum(u.output_tokens),0) outp,
+        coalesce(sum(u.cache_read),0) cr, coalesce(sum(u.duration_ms),0)/1000 secs
+        from agents a left join usage u on u.agent_id=a.id group by a.id order by outp desc""")
+    daily = db.q("""select date(ts,'unixepoch','localtime') d, count(*) runs,
+        sum(input_tokens+cache_create+cache_read+output_tokens) tot, sum(output_tokens) outp
+        from usage group by d order by d desc limit 14""")
+    mx = max([d["tot"] for d in daily] + [1])
+    total = db.one("select coalesce(sum(notional_usd),0) n from usage")["n"]
+    return render(request, "usage.html", per_agent=per_agent, daily=daily, mx=mx, notional=total,
+                  today=today_usage())
+
+
+def run():
+    import uvicorn
+    uvicorn.run(app, host=HOST, port=PORT, log_level="info")

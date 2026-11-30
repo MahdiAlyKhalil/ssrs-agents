@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}
+<h2>{{ 'New agent' if new else 'Edit ' ~ a.name }}</h2>
+<div class="sub">Saving resets this agent's conversation memory so the new prompt takes effect.</div>
+<form method="post" action="/agents/{{ a.id }}/edit" style="max-width:860px">
+  <div class="row">
+    <div><label>Name</label><input type="text" name="name" value="{{ a.name }}" required></div>
+    <div><label>Title / role</label><input type="text" name="title" value="{{ a.title }}"></div>
+    <div style="max-width:100px"><label>Emoji</label><input type="text" name="emoji" value="{{ a.emoji }}"></div>
+    <div style="max-width:160px"><label>Model</label><select name="model">{% for m in models %}<option {{ 'selected' if m==a.model }}>{{ m }}</option>{% endfor %}</select></div>
+  </div>
+  {% if new %}<label>Key (short id the manager uses to delegate, e.g. <code>analyst</code>)</label><input type="text" name="key" required>{% endif %}
+  <label>Tools</label>
+  <div>{% for t in all_tools %}<label style="display:inline-block;margin-right:16px;color:var(--text)"><input type="checkbox" name="tools" value="{{ t }}" {{ 'checked' if t in a.tools.split(',') }}> {{ t }}</label>{% endfor %}</div>
+  <div class="role" style="color:var(--mute);font-size:12px">Write/Edit are confined to the workspace folder by a hard guard — never the SSRS share. No shell or web access.</div>
+  <label><input type="checkbox" name="can_delegate" value="1" {{ 'checked' if a.can_delegate }}> Can delegate tasks to other agents (manager)</label>
+  <label><input type="checkbox" name="enabled" value="1" {{ 'checked' if a.enabled }}> Enabled</label>
+  <label>System prompt</label>
+  <textarea name="system_prompt" rows="24" style="font:12.5px Consolas,monospace">{{ a.system_prompt }}</textarea>
+  <p><button>Save</button> <a class="btn ghost" href="{{ '/' if new else '/agents/' ~ a.id }}">Cancel</a></p>
+</form>
+{% endblock %}

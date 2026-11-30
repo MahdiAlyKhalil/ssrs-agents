@@ -1,0 +1,128 @@
+﻿# SSRS Analytics Team
+
+**A self-hosted team of AI agents that builds, fixes, tests and publishes SQL Server Reporting Services reports, with a human approving every change that reaches production.**
+
+You talk to one manager agent in plain English ("we need a stock ageing report by brand for every company"). It plans the work, hands it to specialist agents, and comes back with a test link. It also asks for your sign-off before anything goes live.
+
+It runs entirely on a Claude subscription through the headless Claude Code CLI (`claude -p`), with no API billing. Everything sits on one Windows server: FastAPI, HTMX and SQLite, no build step and no external services.
+
+---
+
+## The team
+
+| Agent | Role | What it can touch |
+|---|---|---|
+| 🧭 **Marcus**, Team Manager | Talks to the human, plans, delegates, raises approvals, publishes test copies | No file tools at all; works only through the team |
+| 🔎 **Skye**, Report Scout | Finds existing reports, datasets and tables across ~40,000 RDL files | Read-only |
+| 🛢️ **Quinn**, SQL Developer | Writes and tunes T-SQL for report datasets | Read-only SQL; writes drafts in the workspace |
+| 🎨 **Dana**, Report Designer | Builds and edits RDL layouts to a house design standard, and checks rendered previews | Workspace only |
+| 🧪 **Tess**, QA Tester | Reviews SQL and RDL, verifies numbers against real data, gives PASS/FAIL | Read-only |
+| 📈 **Nora**, Data Analyst | Answers business questions with real data and report-usage statistics | Read-only SQL |
+
+Admins can add more agents from the UI.
+
+## What makes it safe to point at production
+
+- **Copy first, always.** An existing report is never edited in place. The platform makes a working copy, and only a human-approved promotion replaces the original. The original is backed up first, and the promotion is refused if the original has changed since the copy was made.
+- **Hard guards, not prompts.**
+  - A PreToolUse hook (`app/guard.py`) blocks any file write outside the workspace.
+  - Each agent gets an explicit tool list: no shell, no web.
+  - SQL goes through a SELECT-only gateway: READ UNCOMMITTED, lock and query timeouts, a row cap, always rolled back, and every query audited.
+- **Publishing is a state machine.** Agents can only request publishing; `app/publish.py` enforces the rules:
+  - test folder only, never overwriting;
+  - a validated RDL;
+  - report numbers that are never reused;
+  - go-live only through a human `report_live` approval, which moves the report or backs up and replaces the live one.
+- **Automatic smoke render.** Every test publish is actually rendered on the report server with realistic parameter sets. The human only gets the link if every run passes. This catches runtime-only errors that static checks can't, such as `decimal(38,20)` sums overflowing .NET decimal.
+- **No secrets in code.**
+  - The SQL password is DPAPI-encrypted for one Windows account.
+  - Report-server calls use that account's NTLM identity.
+  - Site details live in a git-ignored `settings.json`.
+
+## Features
+
+- **Chat UI (HTMX).** The manager speaks plain business English; delegation and plumbing are hidden from the human. Auto-delegation depth is capped and pauses with a ▶ Continue button.
+- **Approvals inbox** with the validator result and a full diff against the original.
+- **Report index:** an SQLite FTS5 index of every RDL on the share (names, parameters, tables, fields, SQL, duplicate detection), refreshed incrementally every night.
+- **Usage analytics:** SSRS execution logs (kept for 60 days on the server) are aggregated locally, so history builds up. It shows unused, slow and failing reports and links deployed reports back to share files.
+- **RDL tooling for agents (MCP):**
+  - outline, dataset and find views of large RDL files, with a guard that blocks token-expensive whole-file reads;
+  - a static validator that checks references, parameters, schema mixing and page overflow;
+  - templates and snippets.
+- **Rendered previews:** `preview_report` renders any page of a test copy to PNG, so the designer can actually look at the layout.
+- **House design standard** (`library/STYLE.md`): A4 landscape, typography, a colour system, a column-width rule, number formats and a checklist.
+- **Numbering and naming rules:** folder-range numbering that is never reused, and title checks.
+- **Team learning:** agents propose lessons and a human approves them. Approved lessons are injected into future runs, and a weekly retro proposes instruction changes.
+- **Scorecard:** tokens, time, ratings and approvals per week and per agent.
+
+## How a new report flows
+
+```
+Human ──► Marcus ──► Skye (similar reports, final folder)
+                 ──► Quinn (dataset SQL, tested on 2 companies)
+                 ──► Dana  (RDL from the template, house style)
+                 ──► Tess  (review + real-data checks: PASS/FAIL)
+                 ──► publish to the TEST folder ──► automatic smoke render ──► test link to the human
+Human: "looks good" ──► report_live approval ──► moved to its final folder with a reserved number
+```
+
+## Setup
+
+Requirements: Windows, Python 3.11+, the Claude Code CLI signed in to a Claude subscription, SQL Server, and SSRS (native mode).
+
+```powershell
+pip install -r requirements.txt
+copy settings.example.json settings.json   # then edit: servers, share path, companies, terms
+.\run.ps1                                  # http://127.0.0.1:8700
+```
+
+1. On the first visit from the server itself, `/setup` creates the admin account.
+2. Store the read-only SQL login password (it is DPAPI-encrypted under `data/`).
+
+### Site settings
+
+`settings.json` holds everything specific to one environment:
+- the SQL servers;
+- the report servers and their test folders;
+- the report share;
+- the company codes;
+- `terms`, which fill `{@KEY}` tokens in agent instructions, tool descriptions and the `library/`.
+
+The rendered library (tokens filled in) is written to `data/library` on every start. The committed `settings.example.json` describes a fictional demo site.
+
+### Configuration knobs (environment variables)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MAX_PARALLEL` | 3 | concurrent agent runs |
+| `MAX_DEPTH` | 7 | auto manager↔agent hops per message |
+| `RUN_TIMEOUT` | 900 | seconds per agent run |
+| `CONDENSE_AT` | 60000 | chat tokens before a handover summary |
+| `KNOWLEDGE_CHARS` | 9000 | lesson text injected per agent |
+| `BIG_RDL` | 40000 | RDL bytes above which whole-file reads are blocked |
+| `RETRO_DAYS` | 7 | weekly retro (0 = off) |
+| `HOST` / `PORT` | 127.0.0.1 / 8700 | bind address |
+
+## Code map
+
+| Path | What it does |
+|---|---|
+| `app/main.py` | FastAPI routes and pages |
+| `app/orchestrator.py` | Delegation, approvals and publish routing between agents |
+| `app/runner.py` | Runs `claude -p` per agent with its tools, MCP config and hooks |
+| `app/mcp_tools.py` | Stdio MCP server: report, RDL, SQL and preview tools |
+| `app/guard.py` | PreToolUse hook: write allowlist and big-RDL read guard |
+| `app/reports.py` | Copy-first working copies and promotion |
+| `app/publish.py`, `app/ssrs.py` | Report-server publishing, smoke renders and previews (SOAP and URL access) |
+| `app/rdl.py`, `app/rdlparts.py` | RDL validator and targeted RDL readers |
+| `app/sqldata.py` | Read-only SQL gateway |
+| `app/index.py`, `app/usage.py` | Report index and usage analytics |
+| `app/knowledge.py` | Lessons and library |
+| `app/numbering.py` | Report numbering and naming rules |
+| `app/seed.py` | Default agents and their instructions |
+| `app/site.py` | Site settings and `{@KEY}` tokens |
+| `library/` | Design standard, recipes, report template, SQL snippets |
+
+## Roles
+
+viewer (read) < member (chat, working copies) < approver (+ approve promotions and go-lives) < admin (+ agents, users, reindex)

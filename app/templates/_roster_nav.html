@@ -1,0 +1,3 @@
+{% for a in agents %}
+<a class="item {{ 'on' if path=='/agents/' ~ a.id }}" href="/agents/{{ a.id }}">{{ a.emoji }} {{ a.name }}<span class="dot {{ a.st.status }}" title="{{ a.st.status }} {{ a.st.activity }}"></span></a>
+{% endfor %}

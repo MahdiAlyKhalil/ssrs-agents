@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}
+<h2>SQL audit log</h2>
+<div class="sub">Every query an agent sent to SQL Server (login {{ sql_login }}, read-only), including refused ones.</div>
+<p>
+  <a class="btn {{ '' if not status else 'ghost' }}" href="/sqllog">All {{ counts.n or 0 }}</a>
+  <a class="btn {{ '' if status=='ok' else 'ghost' }}" href="/sqllog?status=ok">OK {{ counts.ok or 0 }}</a>
+  <a class="btn {{ '' if status=='error' else 'ghost' }}" href="/sqllog?status=error">Errors {{ counts.err or 0 }}</a>
+  <a class="btn {{ '' if status=='refused' else 'ghost' }}" href="/sqllog?status=refused">Refused {{ counts.refused or 0 }}</a>
+</p>
+<div class="card"><table>
+<tr><th>When</th><th>Agent</th><th>Where</th><th>Query</th><th>Result</th></tr>
+{% for r in rows %}<tr>
+  <td class="role" style="white-space:nowrap">{{ r.ts|clock }}</td><td>{{ r.agent or '' }}</td>
+  <td class="role">{{ r.server }}<br>{{ r.database }}</td>
+  <td><details><summary style="font:12px Consolas,monospace">{{ r.sql[:110] }}{{ '…' if r.sql|length > 110 }}</summary><pre class="diff">{{ r.sql }}</pre></details></td>
+  <td>{% if r.status == 'ok' %}<span class="pill done">{{ r.rows }} rows · {{ r.ms }}ms</span>{% else %}<span class="pill {{ 'pending' if r.status.startswith('refused') else 'error' }}">{{ r.status.split(':')[0] }}</span><div class="role" style="font-size:12px">{{ r.status[r.status.find(':')+1:][:200] }}</div>{% endif %}</td>
+</tr>{% else %}<tr><td colspan="5" class="role">No queries yet.</td></tr>{% endfor %}
+</table></div>
+{% endblock %}

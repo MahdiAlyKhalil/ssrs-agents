@@ -1,0 +1,35 @@
+{% extends "base.html" %}{% block body %}
+<h2>Report library</h2>
+<div class="sub">Search every report on the share: names, parameters, tables, fields and SQL. Agents use the same index.</div>
+<div style="display:flex;gap:10px;align-items:flex-start;margin-bottom:12px">
+  <div style="flex:1">{% include "_indexstatus.html" %}</div>
+  {% if can('admin') and not ix.running %}<form method="post" action="/library/reindex"><button class="ghost">↻ {{ 'Refresh' if istats.files else 'Build' }} index</button></form>{% endif %}
+</div>
+<form method="get" action="/library" style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+  <input type="text" name="q" value="{{ q }}" placeholder="e.g. vendor aging, [CO$Item Budget Entry], P_EndDate" style="flex:1;min-width:260px">
+  <select name="company" style="width:150px"><option value="">All companies</option>{% for c in companies %}<option {{ 'selected' if c==company }}>{{ c }}</option>{% endfor %}</select>
+  <label style="margin:0;align-self:center;color:var(--text)"><input type="checkbox" name="copies" value="1" {{ 'checked' if copies }}> include "- Copy" folders</label>
+  <button>Search</button>
+</form>
+{% if istats.files %}
+<div class="role" style="margin-bottom:8px">{{ total }} result(s){% if q %} for “{{ q }}”{% endif %}</div>
+<div class="card"><table>
+<tr><th>Report</th><th>Co.</th><th>Parameters</th><th>Tables</th><th>Dupes</th><th></th></tr>
+{% for r in rows %}{% if r.error is defined and r.path is not defined %}<tr><td colspan="6" class="err">{{ r.error }}</td></tr>{% else %}
+<tr><td><a href="/library/view?path={{ r.path|q }}">{{ r.name }}</a><div class="role" style="word-break:break-all">{{ r.folder }}</div>
+  {% if r.error %}<span class="pill error">unreadable</span>{% endif %}
+  {% set d = dep.get(r.path) %}{% if d %}
+    {% if d.state=='live' %}<span class="pill live" title="Identical to deployed: {{ d.where|join(', ') }}">🟢 deployed · {{ d.runs }} runs/60d{% if d.last_run %} · last {{ d.last_run[:10] }}{% endif %}</span>
+    {% elif d.state=='drift' %}<span class="pill drift" title="A report with this name is deployed but its content differs: {{ d.where|join(', ') }}">🟡 deployed version differs</span>
+    {% else %}<span class="pill" title="No report with this name is deployed on either report server">⚪ not deployed</span>{% endif %}
+  {% endif %}</td>
+  <td>{{ r.company }}</td>
+  <td class="role">{% for p in (r.parameters|fromjson)[:6] %}{{ p.name }}{{ ', ' if not loop.last }}{% endfor %}</td>
+  <td class="role" style="font-size:12px">{% for t in (r.tables or '').split('\n')[:4] %}{{ t }}<br>{% endfor %}</td>
+  <td>{{ r.dupes if r.dupes else '' }}</td>
+  <td>{% if can('member') %}<form method="post" action="/copies/new"><input type="hidden" name="original" value="{{ r.path }}"><button class="ghost" title="Make a working copy">Copy</button></form>{% endif %}</td></tr>
+{% endif %}{% endfor %}</table></div>
+<p>{% if page > 1 %}<a class="btn ghost" href="?q={{ q|q }}&company={{ company }}&copies={{ copies }}&page={{ page-1 }}">← Prev</a>{% endif %}
+   {% if total > page*50 %}<a class="btn ghost" href="?q={{ q|q }}&company={{ company }}&copies={{ copies }}&page={{ page+1 }}">Next →</a>{% endif %}</p>
+{% endif %}
+{% endblock %}

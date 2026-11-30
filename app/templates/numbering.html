@@ -1,0 +1,52 @@
+{% extends "base.html" %}{% block body %}
+<h2>Report numbering</h2>
+<div class="sub">House scheme: <code>/&lt;N&gt;000_Area/&lt;NN&gt;xx_Subject/All Companies/&lt;number&gt;_&lt;Title&gt;</code>. A number belongs to its folder's range
+  (21xx → 2100–2199) and is never reused. New numbers are taken after the highest used in the range, checked against both servers, the share
+  and every number this platform has issued. Checked {{ a.checked }} deployed reports. Nothing here is renamed automatically.</div>
+
+<div class="row" style="margin-bottom:14px">
+  <div class="card"><h3>Next free number</h3>
+    <form method="get" action="/numbering" style="display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="show" value="{{ show }}">
+      <input type="text" name="folder" value="{{ folder }}" placeholder="/2000_Retail/21xx_Stock_Analysis/All Companies" style="flex:1;min-width:220px"><button>Suggest</button></form>
+    {% if suggestion %}{% if suggestion.ok %}<div style="margin-top:8px">Next: <b class="big" style="font-size:22px">{{ suggestion.number }}</b>
+      <span class="role">range {{ suggestion.range }} · {{ suggestion.used_in_range }} used · highest {{ suggestion.highest_used }}</span></div>
+      {% else %}<div class="err" style="margin-top:8px">{{ suggestion.error }}</div>{% endif %}{% endif %}
+  </div>
+  <div class="card"><h3>Check a title</h3>
+    <form method="get" action="/numbering" style="display:flex;gap:8px;flex-wrap:wrap"><input type="hidden" name="show" value="{{ show }}">
+      <input type="text" name="sug" value="{{ sug }}" placeholder="Stock Ageing by Brand" style="flex:1;min-width:220px"><button>Check</button></form>
+    {% if title_chk %}{% if title_chk.ok %}<div style="color:var(--ok);margin-top:8px">✔ OK</div>{% endif %}
+      {% for i in title_chk.issues %}<div class="role" style="margin-top:4px">⚠ {{ i }}</div>{% endfor %}
+      <div class="role" style="margin-top:4px">Suggested: <b>{{ title_chk.suggested_title }}</b></div>{% endif %}
+  </div>
+</div>
+
+<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+  {% for k, label, n in [('conflicts','Same number, different reports', a.conflicts|length), ('range','Number outside its folder range', a.out_of_range|length),
+                         ('nonum','No number', a.no_number|length), ('spacing','Spacing problems', a.spacing|length), ('reserved','Issued by the platform', reserved|length)] %}
+  <a href="/numbering?show={{ k }}"><button class="{{ '' if show==k else 'ghost' }}">{{ label }} · {{ n }}</button></a>{% endfor %}
+</div>
+
+<div class="card" style="overflow-x:auto"><table>
+{% if show=='conflicts' %}
+  <tr><th>Number</th><th>Different titles using it</th><th>Where</th></tr>
+  {% for c in a.conflicts[:300] %}<tr><td><b>{{ c.number }}</b></td><td>{% for t in c.titles %}<div>{{ t }}</div>{% endfor %}</td>
+    <td class="role" style="font-size:12px;word-break:break-all">{% for i in c.where[:6] %}<div>{{ i.server[-3:] }} {{ i.path }}</div>{% endfor %}{% if c.where|length > 6 %}<div>+{{ c.where|length - 6 }} more</div>{% endif %}</td></tr>
+  {% else %}<tr><td class="role">None 🎉</td></tr>{% endfor %}
+{% elif show=='range' %}
+  <tr><th>Report</th><th>Number</th><th>Folder range</th></tr>
+  {% for r in a.out_of_range[:500] %}<tr><td style="word-break:break-all">{{ r.server[-3:] }} {{ r.path }}</td><td>{{ r.number }}</td><td>{{ r.range }}</td></tr>{% endfor %}
+{% elif show=='nonum' %}
+  <tr><th>Report without a number</th></tr>
+  {% for r in a.no_number %}<tr><td style="word-break:break-all">{{ r.server[-3:] }} {{ r.path }}</td></tr>{% endfor %}
+{% elif show=='spacing' %}
+  <tr><th>Double/trailing spaces in the name</th></tr>
+  {% for r in a.spacing %}<tr><td style="word-break:break-all">{{ r.server[-3:] }} {{ r.path }}</td></tr>{% endfor %}
+{% else %}
+  <tr><th>Number</th><th>Name</th><th>Folder</th><th>Issued</th></tr>
+  {% for r in reserved %}<tr><td><b>{{ r.number }}</b></td><td>{{ r.name }}</td><td class="role">{{ r.folder }}</td><td class="role">{{ r.reserved|clock }}</td></tr>
+  {% else %}<tr><td class="role">None yet.</td></tr>{% endfor %}
+{% endif %}
+</table></div>
+<div class="role" style="margin-top:8px">Company variants of one report (2164_X_FDS, 2164_X_ADM) share a number by design and are not counted as conflicts.</div>
+{% endblock %}

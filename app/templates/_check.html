@@ -1,0 +1,13 @@
+{% if r.error %}<div class="err">{{ r.error }}</div>{% else %}
+{% set ne = r.new_issues|selectattr('level','equalto','error')|list %}
+<div style="margin:6px 0">
+  {% if ne %}<span class="pill error">{{ ne|length }} new error(s)</span>{% else %}<span class="pill done">no new errors</span>{% endif %}
+  <span class="role">working copy total: {{ r.working_issue_count.error }} error(s), {{ r.working_issue_count.warning }} warning(s){% if r.fixed_issues %} · {{ r.fixed_issues|length }} fixed vs original{% endif %}</span>
+</div>
+{% for i in r.new_issues %}<div style="font-size:13px">➕ <span class="pill {{ 'error' if i.level=='error' else 'queued' }}">{{ i.level }}</span> {{ i.msg }}</div>{% endfor %}
+{% for i in r.fixed_issues %}<div style="font-size:13px;color:var(--ok)">✔ fixed: {{ i.msg }}</div>{% endfor %}
+{% for k in ['datasets','parameters','fields','tables'] %}{% if r[k] %}
+<div class="role" style="font-size:12.5px">{{ k }}: {% if r[k].added %}<span style="color:var(--ok)">+{{ r[k].added|join(', +') }}</span>{% endif %} {% if r[k].removed %}<span style="color:var(--bad)">−{{ r[k].removed|join(', −') }}</span>{% endif %}</div>
+{% endif %}{% endfor %}
+{% if r.queries_changed %}<div class="role" style="font-size:12.5px">SQL changed in: {{ r.queries_changed|join(', ') }}</div>{% endif %}
+{% endif %}

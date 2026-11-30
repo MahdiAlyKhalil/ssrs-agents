@@ -1,0 +1,16 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>{{ 'Set up' if setup else 'Sign in' }} · SSRS Analytics Team</title>
+<link rel="stylesheet" href="/static/style.css"></head>
+<body style="align-items:center;justify-content:center">
+<form method="post" action="{{ '/setup' if setup else '/login' }}" class="card" style="width:360px;padding:26px">
+  <h2>📊 SSRS Analytics Team</h2>
+  <div class="sub">{{ 'First run: create the administrator account.' if setup else 'Sign in to continue.' }}</div>
+  {% if error %}<div class="err">{{ error }}</div>{% endif %}
+  <label>Username</label><input type="text" name="username" autofocus required autocomplete="username">
+  {% if setup %}<label>Display name</label><input type="text" name="display">{% endif %}
+  <label>Password{% if setup %} (min 10 chars){% endif %}</label>
+  <input type="password" name="password" required autocomplete="{{ 'new-password' if setup else 'current-password' }}">
+  <input type="hidden" name="next" value="{{ next }}">
+  <p><button style="width:100%">{{ 'Create admin' if setup else 'Sign in' }}</button></p>
+</form>
+</body></html>

@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block body %}
+<h2>Users</h2>
+<div class="sub">viewer = read only · member = chat with agents, make copies · approver = + approve/deny promotions · admin = + agents & users</div>
+{% if msg %}<div class="note" style="margin-bottom:12px">{{ msg }}</div>{% endif %}
+<div class="card" style="margin-bottom:16px"><table>
+<tr><th>User</th><th>Role</th><th>Active</th><th>New password (optional)</th><th>Last login</th><th></th></tr>
+{% for u in rows %}<tr>
+  <td>{{ u.username }}<div class="role">{{ u.display }}</div></td>
+  <td><select name="role" form="u{{ u.id }}">{% for r in roles %}<option {{ 'selected' if r==u.role }}>{{ r }}</option>{% endfor %}</select></td>
+  <td><input type="checkbox" name="active" value="1" form="u{{ u.id }}" {{ 'checked' if u.active }}></td>
+  <td><input type="password" name="password" form="u{{ u.id }}" placeholder="leave blank to keep" autocomplete="new-password"></td>
+  <td class="role">{{ u.last_login|ago or 'never' }}</td>
+  <td><form method="post" action="/users/{{ u.id }}/update" id="u{{ u.id }}"><button class="ghost">Save</button></form></td></tr>{% endfor %}
+</table></div>
+<form method="post" action="/users/new" class="card" style="max-width:860px">
+  <h3>Add user</h3>
+  <div class="row">
+    <div><label>Username</label><input type="text" name="username" required></div>
+    <div><label>Display name</label><input type="text" name="display"></div>
+    <div><label>Password (min 10)</label><input type="password" name="password" required autocomplete="new-password"></div>
+    <div style="max-width:160px"><label>Role</label><select name="role">{% for r in roles %}<option {{ 'selected' if r=='member' }}>{{ r }}</option>{% endfor %}</select></div>
+  </div>
+  <p><button>Create</button></p>
+</form>
+{% endblock %}

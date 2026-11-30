@@ -1,0 +1,381 @@
+"""Routes agent output: parses control blocks (delegate / approval), runs sub-tasks,
+feeds results back to the manager, and executes approval decisions."""
+import asyncio
+import json
+import re
+import time
+import uuid
+
+from . import db, knowledge, rdl, reports, runner
+from .config import MAX_DEPTH, CONDENSE_AT, TASK_MODELS
+
+BLOCK = re.compile(r"```(delegate|approval|publish|lesson)[ \t]*\r?\n(.*?)```", re.S)
+_bg = set()
+
+
+def spawn(coro):
+    t = asyncio.create_task(coro)
+    _bg.add(t)
+    t.add_done_callback(_bg.discard)
+
+
+async def dispatch(agent_id, prompt, depth=0, task_id=None):
+    """Run an agent, store its reply, and route any control blocks in it."""
+    notes = db.take_notes(agent_id)
+    if notes:
+        prompt = "[Platform notes since your last turn]\n" + "\n\n".join(notes) + "\n[End of notes]\n\n" + prompt
+    text, err = await runner.run_agent(agent_id, prompt, task_id)
+    db.add_message(agent_id, "system" if err else "assistant", ("⚠ " + text) if err else text, task_id)
+    if not err:
+        await route(agent_id, text, depth)
+    a = db.one("select ctx_tokens from agents where id=?", (agent_id,))
+    if a and (a["ctx_tokens"] or 0) > CONDENSE_AT:
+        spawn(runner.condense(agent_id))   # chat got big: every later turn would re-read all of it
+    return text, err
+
+
+async def route(agent_id, text, depth, from_task=False):
+    agent = db.one("select * from agents where id=?", (agent_id,))
+    for kind, body in BLOCK.findall(text):
+        try:
+            data = json.loads(body)
+        except Exception as e:
+            db.add_message(agent_id, "system", f"Control block ignored (invalid JSON): {e}")
+            continue
+        if kind == "delegate":
+            if not agent["can_delegate"]:
+                db.add_message(agent_id, "system", "Only delegating agents (the manager) may assign tasks.")
+                continue
+            await _delegate(agent, data if isinstance(data, list) else [data], depth)
+        elif kind == "publish":
+            if not agent["can_delegate"]:
+                db.add_message(agent_id, "system", "Only the manager may publish to the test folder.")
+                continue
+            await _publish(agent, data)
+        elif kind == "lesson":
+            for it in (data if isinstance(data, list) else [data]):
+                try:
+                    lid = knowledge.propose(it.get("text", ""), it.get("for") or it.get("agents") or "*",
+                                            it.get("tags") or "", "retro" if it.get("retro") else "agent", agent_id)
+                    db.add_message(agent_id, "system", f"💡 Lesson #{lid} proposed (waiting for a human): {it.get('text')}")
+                except ValueError as e:
+                    db.add_message(agent_id, "system", f"Lesson not added: {e}")
+        elif kind == "approval":
+            if from_task and not agent["can_delegate"] and data.get("kind") in ("report_promote", "report_live"):
+                # Delegated workers don't ask the human directly: the manager raises it once testing is done.
+                db.add_message(agent_id, "system", "Promotion request passed to the manager (raised after QA).")
+                continue
+            _approval(agent, data)
+
+
+def held(agent_id):
+    v = db.one("select v from meta where k=?", (f"held_{agent_id}",))
+    return json.loads(v["v"]) if v else None
+
+
+def drop_held(agent_id):
+    db.x("delete from meta where k=?", (f"held_{agent_id}",))
+
+
+async def continue_held(agent_id, by):
+    items = held(agent_id)
+    drop_held(agent_id)
+    manager = db.one("select * from agents where id=?", (agent_id,))
+    if items and manager:
+        db.add_message(agent_id, "system", f"▶ {by} said continue.")
+        await _delegate(manager, items, 0)
+
+
+async def _delegate(manager, items, depth):
+    if depth >= MAX_DEPTH:
+        # hold the next step instead of dropping it; the human resumes it with one click (Continue button)
+        db.x("insert or replace into meta values(?,?)", (f"held_{manager['id']}", json.dumps(items)))
+        steps = "; ".join(str(it.get("title", "next step")) for it in items if isinstance(it, dict))
+        db.add_message(manager["id"], "system",
+                       f"⏸ Paused for your OK. The team has done {MAX_DEPTH} rounds of work since your last message, "
+                       f"so I'm checking before going further. Next step: {steps}. "
+                       "Press ▶ Continue to carry on, or reply to change direction.")
+        return
+    batch = uuid.uuid4().hex[:8]
+    created = []
+    for it in items:
+        target = db.one("select * from agents where key=? and enabled=1", (str(it.get("agent", "")),))
+        if not target or target["id"] == manager["id"]:
+            db.add_message(manager["id"], "system", f"Delegation skipped: unknown/disabled agent '{it.get('agent')}'")
+            continue
+        instr = str(it.get("instructions", ""))
+        # COPY-FIRST: any task touching an existing report gets a fresh working copy made by the system.
+        orig = it.get("edit_report")
+        if orig:
+            try:
+                c = reports.make_copy(orig, manager["id"])
+                instr += (f"\n\n--- SYSTEM ---\nWorking copy #{c['id']} created. EDIT ONLY: {c['working']}\n"
+                          f"Original (read-only, never touch): {c['original']}\n"
+                          f"When done, report back to the manager. Do NOT raise an approval yourself: the manager has "
+                          f"the copy tested and then asks the human (report_promote, copy_id {c['id']}).")
+                db.add_message(manager["id"], "system", f"📄 Copy #{c['id']} made of {c['original']} → {c['working']}")
+            except reports.ReportError as e:
+                db.add_message(manager["id"], "system", f"Delegation to {target['name']} blocked: {e}")
+                continue
+        model = str(it.get("model") or "").lower()
+        model = model if model in TASK_MODELS else target["model"]
+        tid = db.x("""insert into tasks(batch,depth,from_agent,to_agent,title,instructions,created,model)
+                      values(?,?,?,?,?,?,?,?)""",
+                   (batch, depth, manager["id"], target["id"], str(it.get("title", "Task"))[:200], instr, db.now(), model))
+        created.append(tid)
+        db.add_message(manager["id"], "system", f"➡ Task #{tid} assigned to {target['name']}"
+                       f"{' (' + model + ')' if model != target['model'] else ''}: {it.get('title', '')}")
+    for tid in created:
+        spawn(_run_task(tid))
+
+
+async def _run_task(tid):
+    t = db.one("select * from tasks where id=?", (tid,))
+    db.x("update tasks set status='running' where id=?", (tid,))
+    prompt = f"TASK #{tid} — {t['title']}\n\n{t['instructions']}"
+    db.add_message(t["to_agent"], "user", prompt, tid)
+    text, err = await _task_turn(t, prompt)
+    db.x("update tasks set status=?, result=?, finished=? where id=?",
+         ("error" if err else "done", text, db.now(), tid))
+    await _batch_check(t)
+
+
+async def _task_turn(t, prompt):
+    # Fresh, one-off session per task: the brief + team knowledge is all it needs, and it doesn't drag (or grow)
+    # the agent's chat history. Saves most of the re-read context tokens.
+    text, err = await runner.run_agent(t["to_agent"], prompt, t["id"], fresh=True, model=t.get("model"))
+    db.add_message(t["to_agent"], "system" if err else "assistant", ("⚠ " + text) if err else text, t["id"])
+    if not err:
+        await route(t["to_agent"], text, t["depth"] + 1, from_task=True)
+    return text, err
+
+
+async def _batch_check(t):
+    left = db.one("select count(*) n from tasks where batch=? and status in ('queued','running')", (t["batch"],))["n"]
+    if left:
+        return
+    rows = db.q("""select t.*, a.name aname from tasks t join agents a on a.id=t.to_agent
+                   where batch=? order by t.id""", (t["batch"],))
+    parts = [f"### Task #{r['id']} — {r['title']} ({r['aname']}, {r['status']})\n{(r['result'] or '')[:6000]}" for r in rows]
+    report = "Your delegated tasks have finished. Results:\n\n" + "\n\n".join(parts) + \
+             "\n\nSummarise for the human, and if more work is needed delegate again; if something needs sign-off, raise an approval."
+    mgr = t["from_agent"]
+    db.add_message(mgr, "system", f"✅ Batch finished ({len(rows)} task(s)) — reporting to manager")
+    spawn(dispatch(mgr, report, t["depth"] + 1))
+
+
+async def _publish(agent, d):
+    from . import publish
+    upd = d.get("publication_id")
+    try:
+        if upd:   # replace the TEST copy of an existing publication with a fixed file
+            r = await asyncio.to_thread(publish.update_test, int(upd), d.get("file", ""))
+        else:
+            r = await asyncio.to_thread(publish.publish_test, d.get("file", ""), d.get("title"), d.get("final_folder"),
+                                        d.get("replaces"), agent["id"])
+    except Exception as e:
+        db.note(agent["id"], f"❌ Publish to test folder refused/failed: {e}")
+        return
+    pid = r["publication_id"]
+    # automatic test run of the test copy, BEFORE the human gets the link
+    try:
+        results = await asyncio.to_thread(publish.smoke, pid, d.get("test_params"))
+    except Exception as e:
+        results = [{"params": {}, "ok": False, "detail": f"test run could not start: {e}", "secs": 0}]
+    w = ("\n⚠ " + "\n⚠ ".join(r["warnings"])) if r["warnings"] else ""
+    if not all(x["ok"] for x in results):
+        db.note(agent["id"], f"🔧 Publication #{pid}: the automatic test run on the report server FAILED, so the "
+                             f"human has NOT been given the link yet.\n{publish.smoke_text(results)}\n"
+                             f"Have the team fix the workspace file, then send a publish block with "
+                             f'{{"publication_id": {pid}, "file": "...", "test_params": [...]}} to replace the test copy '
+                             f"(it is re-tested automatically). If a parameter value was missing, pass test_params.{w}")
+        return
+    db.note(agent["id"], f"🚀 Publication #{pid} {'was updated' if upd else 'is on the test server'}: {r['test_path']}\n"
+                         f"Test link: {r['test_link']}\n"
+                         f"Automatic test run passed:\n{publish.smoke_text(results)}\n"
+                         + (f"Number reserved: {r['number']} → final name {r['final_name']} in {r['final_folder']}\n"
+                            if r.get("number") else "")
+                         + (f"Next: {r['next']}" if r.get("next") else "Next: the human re-tests the same link.") + w)
+
+
+def _live_approval(agent, d):
+    from . import publish
+    pid = d.get("publication_id")
+    p = publish.get(pid) if pid else None
+    if not p or p["status"] != "testing":
+        db.add_message(agent["id"], "system", "Approval not raised: report_live needs a publication_id that is in test.")
+        return
+    if db.one("select id from approvals where kind='report_live' and status='pending' and data like ?",
+              (f'%"publication_id": {int(pid)},%',)):
+        db.add_message(agent["id"], "system", f"Approval not raised: one is already waiting for publication #{pid}.")
+        return
+    folder = d.get("final_folder") or p["final_folder"]
+    if not p["replaces"] and not folder:
+        db.add_message(agent["id"], "system", "Approval not raised: ask the human for the final folder first.")
+        return
+    tested = (f"🧪 Test link run {p['runs']}× by {p['users'] or '?'}, {p['errors']} error(s), last {p['last_run']}."
+              if p["runs"] else "⚠ The test link has NOT been run yet (as of the last check).")
+    where = (f"REPLACES the live report {p['replaces']} (live version backed up first)." if p["replaces"]
+             else f"Moves {p['test_path']} → {folder}/" + (p["name"] or "<number assigned on approval>_" + p["title"]))
+    summary = f"{tested}\n{where}\nTest link: {publish.link(p)}\n\n{d.get('summary', '')}"
+    data = json.dumps({"publication_id": int(pid), "final_folder": folder, "_": 0})
+    aid = db.x("insert into approvals(agent_id,kind,title,summary,data,created) values(?,?,?,?,?,?)",
+               (agent["id"], "report_live", str(d.get("title", f"Go live: {p['title']}"))[:200], summary, data, db.now()))
+    db.add_message(agent["id"], "system", f"🔔 Approval #{aid} raised: go live with publication #{pid}")
+
+
+def _prompt_change_approval(agent, d):
+    """Manager proposes adding a standing instruction to one agent (usually from the weekly retro)."""
+    if not agent["can_delegate"]:
+        db.add_message(agent["id"], "system", "Only the manager may propose instruction changes.")
+        return
+    target = db.one("select * from agents where key=?", (str(d.get("agent", "")),))
+    add = str(d.get("append", "")).strip()
+    if not target or len(add) < 20:
+        db.add_message(agent["id"], "system", "prompt_change needs 'agent' (a team key) and 'append' (the new instruction).")
+        return
+    if len(add) > 1500:
+        db.add_message(agent["id"], "system", "prompt_change refused: keep 'append' under 1500 characters.")
+        return
+    summary = (f"Add to {target['name']}'s instructions:\n\n{add}\n\nWhy: {d.get('summary', '')}")
+    aid = db.x("insert into approvals(agent_id,kind,title,summary,data,created) values(?,?,?,?,?,?)",
+               (agent["id"], "prompt_change", str(d.get("title", f"Instruction change for {target['name']}"))[:200],
+                summary, json.dumps({"agent": target["key"], "append": add}), db.now()))
+    db.add_message(agent["id"], "system", f"🔔 Approval #{aid} raised: instruction change for {target['name']}")
+
+
+def _approval(agent, d):
+    kind = d.get("kind", "general")
+    if kind == "report_live":
+        return _live_approval(agent, d)
+    if kind == "prompt_change":
+        return _prompt_change_approval(agent, d)
+    copy_id = d.get("copy_id")
+    if kind == "report_promote":
+        c = reports.get(copy_id) if copy_id else None
+        if not c:
+            db.add_message(agent["id"], "system", "Approval ignored: report_promote needs a valid copy_id.")
+            return
+        try:
+            reports.check_promotable(c)
+        except reports.ReportError as e:
+            db.add_message(agent["id"], "system", f"Approval not raised: {e}")
+            return
+        dup = db.one("select id from approvals where copy_id=? and status='pending'", (copy_id,))
+        if dup:
+            db.add_message(agent["id"], "system",
+                           f"Approval not raised: approval #{dup['id']} for copy #{copy_id} is already waiting.")
+            return
+    summary = str(d.get("summary", ""))
+    if kind == "report_promote":
+        # automatic validation: tell the human if the copy introduces issues the original didn't have
+        try:
+            cmp = rdl.compare(c["original"], c["working"])
+            new_err = [i for i in cmp.get("new_issues", []) if i["level"] == "error"]
+            if new_err:
+                summary = (f"⚠ VALIDATOR: this copy introduces {len(new_err)} new error(s):\n" +
+                           "\n".join(f"- {i['msg']}" for i in new_err[:10]) + "\n\n" + summary)
+            else:
+                summary = "✔ Validator: no new errors introduced vs the original.\n\n" + summary
+        except Exception as e:
+            summary = f"⚠ Validator could not run: {e}\n\n" + summary
+    aid = db.x("insert into approvals(agent_id,kind,title,summary,copy_id,created) values(?,?,?,?,?,?)",
+               (agent["id"], kind, str(d.get("title", "Approval needed"))[:200], summary, copy_id, db.now()))
+    db.add_message(agent["id"], "system", f"🔔 Approval #{aid} raised: {d.get('title', '')}")
+
+
+async def decide(approval_id, approve, note="", by=None):
+    a = db.one("select * from approvals where id=?", (approval_id,))
+    if not a or a["status"] != "pending":
+        return "Already decided or not found."
+    result = ""
+    if approve and a["kind"] == "report_promote":
+        try:
+            backup = reports.promote(a["copy_id"])
+            result = f"Promoted copy #{a['copy_id']} over the original. Backup of original: {backup}"
+        except reports.ReportError as e:
+            db.add_message(a["agent_id"], "system", f"Promotion failed: {e}")
+            return f"Promotion failed: {e}"
+    elif not approve and a["kind"] == "report_promote":
+        reports.discard(a["copy_id"])
+        result = "Working copy discarded; original untouched."
+    elif a["kind"] == "prompt_change" and approve:
+        d = json.loads(a["data"] or "{}")
+        t = db.one("select * from agents where key=?", (d.get("agent"),))
+        if t:
+            stamp = time.strftime("%Y-%m-%d")
+            db.x("update agents set system_prompt=? where id=?",
+                 (t["system_prompt"].rstrip() + f"\n\n# Added {stamp} (approval #{approval_id})\n" + d["append"] + "\n",
+                  t["id"]))
+            result = f"{t['name']}'s instructions updated."
+    elif a["kind"] == "report_live":
+        from . import publish
+        d = json.loads(a["data"] or "{}")
+        if approve:
+            try:
+                result = await asyncio.to_thread(publish.go_live, d["publication_id"], d.get("final_folder"), by)
+            except Exception as e:
+                db.add_message(a["agent_id"], "system", f"Go-live failed: {e}")
+                return f"Go-live failed: {e}"
+        else:
+            result = "Nothing changed on the server; the test copy stays in the test folder."
+        db.x("""update approvals set status='superseded', decided=?, decided_by=?, note='Closed: another approval decided it.'
+                where kind='report_live' and status='pending' and id<>? and data like ?""",
+             (db.now(), by, approval_id, f'%"publication_id": {d["publication_id"]},%'))
+    db.x("update approvals set status=?, note=?, decided=?, decided_by=? where id=?",
+         ("approved" if approve else "denied", note, db.now(), by, approval_id))
+    if a["copy_id"]:  # any other pending request for the same copy is now moot
+        db.x("""update approvals set status='superseded', decided=?, decided_by=?,
+                note='Closed automatically: approval #' || ? || ' already decided this copy.'
+                where copy_id=? and status='pending'""", (db.now(), by, approval_id, a["copy_id"]))
+    msg = (f"Approval #{approval_id} '{a['title']}' was {'APPROVED' if approve else 'DENIED'} by {by or 'the human'}."
+           f"{(' ' + result) if result else ''}{(' Human note: ' + note) if note else ''}")
+    db.add_message(a["agent_id"], "system", msg)
+    hint = ("\n(If the human's note contains a rule or correction that applies beyond this one item, propose it as a "
+            "lesson so the whole team keeps it.)" if note else "")
+    spawn(dispatch(a["agent_id"], msg + hint, 0))
+    return msg
+
+
+def rate_task(tid, rating, note, by):
+    """Human 👍/👎 on a finished task. A 👎 with a note becomes a proposed lesson draft for that agent."""
+    t = db.one("select t.*, a.key akey, a.name aname from tasks t join agents a on a.id=t.to_agent where t.id=?", (tid,))
+    if not t:
+        return None
+    db.x("update tasks set rating=?, rating_note=?, rated_by=? where id=?", (rating, note, by, tid))
+    lid = None
+    if rating < 0 and note and len(note.strip()) >= 15:
+        try:
+            lid = knowledge.propose(f"{note.strip()} (feedback on task #{tid})", t["akey"], "feedback", "human",
+                                    t["to_agent"], tid, by=by)
+        except ValueError:
+            pass
+    if t["from_agent"]:
+        db.note(t["from_agent"], f"{'👍' if rating > 0 else '👎'} {by} rated task #{tid} ({t['aname']}: {t['title']})"
+                                 f"{': ' + note if note else ''}")
+    return lid
+
+
+RETRO_PROMPT = """WEEKLY RETRO (automatic). Below is this week's feedback and cost data. Your job: make the team better
+and cheaper next week. Do NOT delegate work and do NOT redo tasks. Output only:
+1. A short summary for the human (what went well, what went wrong, the biggest token sinks).
+2. Up to 5 ```lesson``` blocks: concrete reusable rules learned from the 👎 notes, denials, failures and repeated
+   questions, each {"text": "...", "for": ["designer"], "tags": ["..."], "retro": true}. Skip anything already in TEAM KNOWLEDGE.
+3. At most 2 ```approval``` blocks of kind "prompt_change" ({"kind":"prompt_change","agent":"designer","title":"...",
+   "append":"the new standing instruction","summary":"why, with task numbers"}) only when a lesson isn't enough
+   (a workflow change). The human approves everything.
+
+"""
+
+
+async def run_retro(by="schedule"):
+    digest = knowledge.retro_digest()
+    if not digest:
+        return "Nothing to review this week."
+    mgr = db.one("select id from agents where can_delegate=1 and enabled=1 order by id")
+    if not mgr:
+        return "No manager agent."
+    db.x("insert or replace into meta values('last_retro', ?)", (str(db.now()),))
+    db.add_message(mgr["id"], "system", f"🔁 Weekly retro started ({by}).")
+    spawn(dispatch(mgr["id"], RETRO_PROMPT + digest, MAX_DEPTH))   # depth = MAX: it can't start delegations
+    return "Retro started: Marcus will post a summary, proposed lessons and instruction changes."

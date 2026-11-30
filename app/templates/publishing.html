@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block body %}
+<h2>Publishing</h2>
+<div class="sub">Finished reports are published to the <b>test folder</b> on {{ server.label }} ({{ server.base }}) with a link to try them.
+  Test runs are watched (every 10 min). Going live is an approval: the report moves to its final folder with a number that has never been used,
+  or, for a changed report, the live version is backed up and then replaced.</div>
+{% if msg %}<div class="note">{{ msg }}</div>{% endif %}{% if error %}<div class="err">{{ error }}</div>{% endif %}
+<div class="card" id="ready" style="margin-bottom:14px" hx-get="/frag/publish-ready" hx-trigger="load" hx-swap="innerHTML"><div class="role">Checking report server access…</div></div>
+{% if can('approver') %}<form method="post" action="/publishing/watch" style="margin:-4px 0 12px"><button class="ghost">↻ Check test runs now</button></form>{% endif %}
+{% for r in rows %}
+<div class="card" style="margin-bottom:12px">
+  <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+    <h3>#{{ r.id }} {{ r.name or r.title }}</h3><span class="pill {{ {'testing':'running','live':'done','removed':'queued','failed':'error'}.get(r.status, r.status) }}">{{ r.status }}</span></div>
+  <div class="role">{{ r.emoji }} {{ r.aname or 'system' }} · {{ r.created|ago }}{% if r.replaces %} · change to live report <b>{{ r.replaces }}</b>{% endif %}</div>
+  {% if r.link %}<div style="margin:8px 0">🔗 <a href="{{ r.link }}" target="_blank" rel="noopener">{{ 'Open live report' if r.status=='live' else 'Open test link' }}</a>
+    <span class="role" style="word-break:break-all"> {{ r.final_path if r.status=='live' else r.test_path }}</span></div>{% endif %}
+  {% if r.status=='testing' %}<div class="kv"><span>Test runs</span><b>{% if r.runs %}{{ r.runs }} run(s) by {{ r.users }}{% if r.errors %} · <span style="color:var(--bad)">{{ r.errors }} failed</span>{% endif %} · last {{ r.last_run }}{% else %}not run yet{% endif %}</b></div>{% endif %}
+  <div class="kv"><span>Final place</span><b>{{ r.final_path or ((r.final_folder ~ '/' ~ (r.name or '(number assigned at go-live)')) if r.final_folder else '— not decided (Marcus will ask)') }}</b></div>
+  {% if r.warnings %}<div class="role" style="white-space:pre-wrap;color:var(--warn)">{{ r.warnings }}</div>{% endif %}
+  {% if r.live_backup %}<div class="role">Previous live version backed up: {{ r.live_backup }}</div>{% endif %}
+  {% if r.moved_by %}<div class="role">{{ r.status }} by {{ r.moved_by }} · {{ r.moved|clock }}</div>{% endif %}
+  <div class="role" style="word-break:break-all">Source: {{ r.file }}</div>
+  {% if r.status=='testing' and can('approver') %}
+  <form method="post" action="/publishing/{{ r.id }}/remove" style="margin-top:8px" onsubmit="return this.querySelector('[name=sure]').checked">
+    <label class="role"><input type="checkbox" name="sure"> I'm sure</label> <button class="bad">Remove test copy from the server</button></form>{% endif %}
+</div>
+{% else %}<div class="note">Nothing published yet. Ask Marcus for a new report; when it's built and tested he publishes it here and gives you the link.</div>{% endfor %}
+{% endblock %}

@@ -1,0 +1,15 @@
+# Runtime data: SQLite DB (chat, users, approvals), DPAPI secrets, app secret key
+data/
+# Company report files, previews, backups
+workspace/
+# Real site settings (servers, companies, share). settings.example.json is the committed demo version.
+settings.json
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+# Local env / logs
+.env
+*.log
+.claude/settings.local.json

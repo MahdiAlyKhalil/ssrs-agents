@@ -1,0 +1,9 @@
+{% if ix.running %}
+<div class="note" hx-get="/frag/indexstatus" hx-trigger="every 3s" hx-swap="outerHTML">⏳ Indexing — {{ ix.phase }}:
+  {% if ix.phase == 'scanning share' %}{{ ix.seen }} files found…{% else %}{{ ix.done }} / {{ ix.todo }} read ({{ ix.errors }} unreadable){% endif %}
+  <div style="height:6px;background:var(--panel2);border-radius:3px;margin-top:6px"><div class="bar" style="width:{{ ((ix.done / ix.todo * 100) if ix.todo else 2)|round }}%"></div></div></div>
+{% else %}
+<div class="note">Index: <b>{{ istats.files or 0 }}</b> reports · {{ istats.uniq or 0 }} unique · {{ istats.broken or 0 }} unreadable · {{ istats.companies or 0 }} companies ·
+  last full refresh {{ istats.last_full|ago if istats.last_full else 'never' }}{% if ix.message %} · {{ ix.message }}{% endif %}
+  {% if ix.phase == 'failed' %}<span style="color:var(--bad)"> · last run failed</span>{% endif %}</div>
+{% endif %}

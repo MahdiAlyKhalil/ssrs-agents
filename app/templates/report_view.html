@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% block body %}
+<h2>{{ path.split('\\')[-1] }}</h2><div class="sub" style="word-break:break-all">{{ path }}</div>
+{% if error %}<div class="err">{{ error }}</div>{% else %}
+<div class="row" style="margin-bottom:14px">
+  <div class="card"><h3>Validation</h3>
+    {% set errs = issues|selectattr('level','equalto','error')|list %}
+    {% if not issues %}<div style="color:var(--ok)">✔ No issues found</div>{% endif %}
+    {% for i in issues %}<div style="padding:3px 0"><span class="pill {{ 'error' if i.level=='error' else 'queued' }}">{{ i.level }}</span> {{ i.msg }}</div>{% endfor %}
+    <div class="role" style="margin-top:6px">Static check (references, parameters, XML). Not a render.</div></div>
+  <div class="card"><h3>Overview</h3>
+    <div class="kv"><span>Schema</span><b>{{ p.schema }}</b></div>
+    <div class="kv"><span>Data sources</span><b>{% for d in p.datasources %}{{ d.name }}{{ ' → ' ~ d.shared_ref if d.shared_ref }}{{ ', ' if not loop.last }}{% endfor %}</b></div>
+    <div class="kv"><span>Parameters</span><b>{{ p.parameters|map(attribute='name')|join(', ') }}</b></div>
+    <div class="kv"><span>Tables</span><b style="text-align:right">{{ p.tables|join(', ') }}</b></div>
+    {% if meta and meta.duplicates %}<div class="kv"><span>Identical copies</span><b>{{ meta.duplicates|length }}</b></div>
+    <details><summary class="role">show</summary>{% for d in meta.duplicates %}<div class="role" style="word-break:break-all">{{ d }}</div>{% endfor %}</details>{% endif %}
+    {% if can('member') %}<form method="post" action="/copies/new" style="margin-top:10px"><input type="hidden" name="original" value="{{ path }}"><button class="ghost">📄 Make working copy</button></form>{% endif %}
+  </div>
+</div>
+<div class="card" style="margin-bottom:14px"><h3>Deployment & usage (last 60 days)</h3>
+  {% if use.deployed_identical %}{% for u in use.deployed_identical %}
+    <div>🟢 <a href="/reportusage/view?server={{ u.server }}&item={{ u.item_id }}">{{ u.server }}{{ u.path }}</a> — {{ u.runs }} runs · {{ u.users }} users{% if u.avg_ms %} · avg {{ fmt_ms(u.avg_ms) }}{% endif %}{% if u.errors %} · <span style="color:var(--bad)">{{ u.errors }} errors</span>{% endif %}{% if u.last_run %} · last {{ u.last_run[:10] }}{% endif %}</div>
+  {% endfor %}{% endif %}
+  {% for u in use.deployed_same_name_but_different_content or [] %}
+    <div>🟡 <a href="/reportusage/view?server={{ u.server }}&item={{ u.item_id }}">{{ u.server }}{{ u.path }}</a> has the same name but <b>different content</b> — {{ u.runs }} runs</div>
+  {% endfor %}
+  {% if not use.deployed_identical and not use.deployed_same_name_but_different_content %}<div class="role">⚪ Not deployed on either report server (or not synced yet).</div>{% endif %}
+</div>
+{% for d in p.datasets %}
+<div class="card" style="margin-bottom:10px"><h3>DataSet {{ d.name }} <span class="role">· {{ d.datasource or d.shared_dataset }} · {{ d.command_type }}</span></h3>
+  <div class="role">Fields: {{ d.fields|map(attribute='name')|join(', ') }}</div>
+  {% if d.query_params %}<div class="role">Query params: {% for q in d.query_params %}@{{ q.name }} = {{ q.value }}{{ ', ' if not loop.last }}{% endfor %}</div>{% endif %}
+  <details><summary>SQL</summary><pre class="diff">{{ d.command_text }}</pre></details>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

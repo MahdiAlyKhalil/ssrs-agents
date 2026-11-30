@@ -1,0 +1,48 @@
+{% extends "base.html" %}{% block body %}
+<h2>Report usage</h2>
+<div class="sub">From the SSRS execution logs on both report servers (they keep only 60 days; this platform keeps the history from {{ s[sql_servers[0]].history_from or 'now' }} onward).
+  Last sync {{ synced|ago if synced else 'never' }}{% if st.running %} · <b>syncing: {{ st.phase }}</b>{% elif st.phase=='failed' %} · <span style="color:var(--bad)">last sync failed: {{ st.message }}</span>{% endif %}.</div>
+{% if can('admin') and not st.running %}<form method="post" action="/reportusage/sync" style="margin:-8px 0 14px"><button class="ghost">↻ Sync now</button></form>{% endif %}
+
+<div class="grid" style="margin-bottom:16px">
+{% for srv in sql_servers %}{% set x = s[srv] %}
+  <div class="card"><div class="role">{{ srv }} · deployed reports</div><div class="big">{{ x.deployed }}</div>
+    <div class="role">{{ x.used }} run in {{ days }}d · <b style="color:var(--warn)">{{ x.unused }} not run</b><br>{{ x.runs }} runs · {{ x.errors }} errors · {{ x.users }} users</div></div>
+{% endfor %}
+  <div class="card"><div class="role">Share files identical to a deployed report</div><div class="big">{{ s.share_files_deployed }}</div>
+    <div class="role">of {{ s.share_files }} files on the share</div></div>
+</div>
+
+{% if daily %}{% set mx = daily|map(attribute='runs')|max %}
+<div class="card" style="margin-bottom:16px">
+  <h3>Report runs per day</h3><div class="role" style="margin-bottom:8px">both servers · last {{ days }} days · peak {{ mx }}</div>
+  <div style="display:flex;align-items:flex-end;gap:2px;height:120px;border-bottom:1px solid var(--line)" role="img" aria-label="Report runs per day">
+    {% for d in daily %}<div class="vbar" style="height:{{ [(d.runs / mx * 100), 1]|max }}%" tabindex="0">
+      <span class="tip">{{ d.day }}<br><b>{{ d.runs }}</b> runs{% if d.errors %} · {{ d.errors }} errors{% endif %}</span></div>{% endfor %}
+  </div>
+  <div style="display:flex;justify-content:space-between" class="role"><span>{{ daily[0].day }}</span><span>{{ daily[-1].day }}</span></div>
+</div>
+{% endif %}
+
+<form method="get" action="/reportusage" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+  <input type="hidden" name="kind" value="{{ kind }}">{# first, so a clicked button's value (sent later) wins #}
+  {% for k, label in [('top','Most used'),('unused','Not used'),('slowest','Slowest'),('errors','Failing'),('recent','Recently changed')] %}
+  <button name="kind" value="{{ k }}" class="{{ '' if kind==k else 'ghost' }}">{{ label }}</button>{% endfor %}
+  <input type="hidden" name="days" value="{{ days }}">
+  <select name="server" style="width:150px" onchange="this.form.requestSubmit()"><option value="">Both servers</option>{% for sv in sql_servers %}<option {{ 'selected' if sv==server }}>{{ sv }}</option>{% endfor %}</select>
+  <input type="text" name="folder" value="{{ folder }}" placeholder="folder / name contains…" style="width:220px">
+</form>
+
+<div class="card" style="overflow-x:auto"><table>
+<tr><th>Report (deployed path)</th><th>Server</th><th>Runs</th><th>Users</th><th>Avg time</th><th>Errors</th><th>Last run</th><th>On share</th></tr>
+{% for r in rows %}<tr>
+  <td style="word-break:break-all"><a href="/reportusage/view?server={{ r.server }}&item={{ r.item_id }}">{{ r.name }}</a><div class="role" style="font-size:12px">{{ r.path.rsplit('/',1)[0] }}{% if r.hidden %} · hidden{% endif %}</div></td>
+  <td class="role">{{ r.server[-3:] }}</td><td>{{ r.runs }}</td><td>{{ r.users }}</td>
+  <td>{% if r.avg_ms %}{{ fmt_ms(r.avg_ms) }}{% endif %}</td>
+  <td>{% if r.errors %}<span class="pill error">{{ r.errors }}</span>{% endif %}</td>
+  <td class="role">{{ (r.last_run or '')[:10] }}{% if kind in ('unused','recent') %}<div style="font-size:12px">changed {{ (r.modified or '')[:10] }}</div>{% endif %}</td>
+  <td>{% if r.share_copies %}<span class="pill done" title="identical file(s) on the share">{{ r.share_copies }} identical</span>{% else %}<span class="pill pending" title="the deployed version is not on the share">not on share</span>{% endif %}</td>
+</tr>{% else %}<tr><td colspan="8" class="role">{{ 'No data yet: run a sync.' if not synced else 'Nothing matches.' }}</td></tr>{% endfor %}
+</table></div>
+<div class="role" style="margin-top:8px">Showing up to 200. "Not on share" = the deployed report differs from every file on the share (edited on the server, or the source was lost).</div>
+{% endblock %}

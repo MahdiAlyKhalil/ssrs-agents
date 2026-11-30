@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block body %}
+{% if not r %}<div class="err">Report not found.</div>{% else %}
+<h2>{{ r.name }}</h2><div class="sub" style="word-break:break-all">{{ r.server }} · {{ r.path }}</div>
+<div class="row" style="margin-bottom:14px">
+  <div class="card"><h3>Last {{ days }} days</h3>
+    <div class="kv"><span>Runs</span><b>{{ r.runs }}</b></div>
+    <div class="kv"><span>Users</span><b>{{ r.users }}</b></div>
+    <div class="kv"><span>Subscriptions (scheduled runs)</span><b>{{ r.subs }}</b></div>
+    <div class="kv"><span>Errors</span><b>{{ r.errors }}</b></div>
+    <div class="kv"><span>Average / max time</span><b>{{ fmt_ms(r.avg_ms) if r.avg_ms else '–' }} / {{ fmt_ms(r.max_ms) if r.max_ms else '–' }}</b></div>
+    <div class="kv"><span>Last run</span><b>{{ r.last_run or 'not in log' }}</b></div>
+    <div class="kv"><span>Last changed on server</span><b>{{ (r.modified or '')[:16] }}{% if r.modified_by %} by {{ r.modified_by }}{% endif %}</b></div></div>
+  <div class="card"><h3>Top users</h3>
+    {% for u in r.top_users %}<div class="kv"><span>{{ u.user }}</span><b>{{ u.runs }} runs · last {{ u.last_day }}</b></div>
+    {% else %}<div class="role">Nobody ran it in this period.</div>{% endfor %}</div>
+</div>
+<div class="card"><h3>Source on the share</h3>
+  {% for p in r.share_files_identical %}<div><a href="/library/view?path={{ p|q }}">{{ p }}</a></div>
+  {% else %}<div style="color:var(--warn)">No file on the share is identical to the deployed version. Before editing, the agents should export the deployed version or confirm which share file is the source.</div>{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

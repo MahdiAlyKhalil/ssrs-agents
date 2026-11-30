@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block body %}
+<h2>Token usage</h2><div class="sub">Counted from every run the platform makes. Subscription only — nothing here is billed.</div>
+<div class="grid" style="margin-bottom:18px">
+  <div class="card"><div class="role">Today in (incl. cache write)</div><div class="big">{{ today.inp|k }}</div></div>
+  <div class="card"><div class="role">Today out</div><div class="big">{{ today.outp|k }}</div></div>
+  <div class="card"><div class="role">Today runs</div><div class="big">{{ today.runs }}</div></div>
+  <div class="card"><div class="role">All-time API-equivalent value</div><div class="big">${{ '%.2f'|format(notional) }}</div><div class="role">notional only — not charged</div></div>
+</div>
+<div class="row">
+<div class="card"><h3>By agent (all time)</h3><table><tr><th>Agent</th><th>Model</th><th>Runs</th><th>In</th><th>Out</th><th>Cache read</th><th>Time</th></tr>
+{% for r in per_agent %}<tr><td>{{ r.emoji }} {{ r.name }}</td><td>{{ r.model }}</td><td>{{ r.runs }}</td><td>{{ r.inp|k }}</td><td>{{ r.outp|k }}</td><td>{{ r.cr|k }}</td><td>{{ r.secs }}s</td></tr>{% endfor %}</table></div>
+<div class="card"><h3>Last 14 days (all tokens)</h3><table>
+{% for d in daily %}<tr><td style="width:90px">{{ d.d }}</td><td><div class="bar" style="width:{{ (d.tot / mx * 100)|round }}%"></div></td><td style="width:120px">{{ d.tot|k }} · {{ d.runs }} runs</td></tr>
+{% else %}<tr><td class="role">No usage yet.</td></tr>{% endfor %}</table></div>
+</div>
+<div class="note" style="margin-top:14px">Subscription plan limits (5-hour / weekly windows) aren't exposed to the CLI, so this page shows tokens, not "% of plan left". Check <code>/usage</code> inside Claude Code for the plan meter.</div>
+{% endblock %}

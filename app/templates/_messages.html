@@ -1,0 +1,5 @@
+{% for m in msgs %}<div class="m {{ m.role }}">{{ m.content }}{% if m.role in ('user','assistant') %}<span class="t">{% if m.user %}{{ m.user }} · {% endif %}{{ m.ts|clock }}{% if m.task_id %} · task #{{ m.task_id }}{% endif %}</span>{% endif %}</div>
+{% else %}<div class="m system">No messages yet. Say hello 👋</div>{% endfor %}
+{% if held %}<div class="m system">⏸ Next step waiting: {% for h in held %}{{ h.title }}{% if not loop.last %}; {% endif %}{% endfor %}
+<button hx-post="/agents/{{ aid }}/continue" hx-target="#msgs" hx-swap="innerHTML">▶ Continue</button></div>{% endif %}
+{% if st.status != 'idle' %}<div class="typing">● {% if plain %}working on it…{% else %}{{ st.status }}{% if st.activity %} — {{ st.activity }}{% endif %}{% endif %}</div>{% endif %}

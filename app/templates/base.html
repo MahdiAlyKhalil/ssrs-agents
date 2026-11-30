@@ -1,0 +1,28 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>SSRS Analytics Team</title>
+<link rel="stylesheet" href="/static/style.css"><script src="/static/htmx.min.js"></script></head>
+<body>
+<nav>
+  <h1>📊 SSRS Analytics Team</h1>
+  <a class="item {{ 'on' if path=='/' }}" href="/">🏢 Dashboard</a>
+  <a class="item {{ 'on' if path.startswith('/library') }}" href="/library">📚 Report library</a>
+  <a class="item {{ 'on' if path.startswith('/reportusage') }}" href="/reportusage">📈 Report usage</a>
+  <a class="item {{ 'on' if path.startswith('/publishing') }}" href="/publishing">🚀 Publishing</a>
+  <a class="item {{ 'on' if path.startswith('/numbering') }}" href="/numbering">🔢 Numbering</a>
+  <a class="item {{ 'on' if path=='/approvals' }}" href="/approvals">✅ Approvals {% if pending %}<span class="badge">{{ pending }}</span>{% endif %}</a>
+  <a class="item {{ 'on' if path=='/tasks' }}" href="/tasks">📋 Tasks</a>
+  <a class="item {{ 'on' if path.startswith('/knowledge') }}" href="/knowledge">💡 Team knowledge {% if proposed_lessons %}<span class="badge">{{ proposed_lessons }}</span>{% endif %}</a>
+  <a class="item {{ 'on' if path.startswith('/scorecard') }}" href="/scorecard">🏁 Scorecard</a>
+  <a class="item {{ 'on' if path=='/copies' }}" href="/copies">📄 Report copies</a>
+  <a class="item {{ 'on' if path=='/sqllog' }}" href="/sqllog">🛢 SQL audit log</a>
+  <a class="item {{ 'on' if path=='/usage' }}" href="/usage">🪙 Token usage</a>
+  {% if can('admin') %}<a class="item {{ 'on' if path=='/users' }}" href="/users">👥 Users</a>{% endif %}
+  <div class="sec">Team</div>
+  <div id="navagents" hx-get="/frag/roster" hx-trigger="every 3s" hx-swap="innerHTML">{% include "_roster_nav.html" %}</div>
+  {% if can('admin') %}<a class="item" href="/new-agent" style="color:var(--mute)">＋ New agent</a>{% endif %}
+  <div style="margin-top:auto;padding:10px 8px 0;border-top:1px solid var(--line);font-size:12.5px;color:var(--mute)">
+    {% if user %}<a href="/account" style="color:var(--text)">👤 {{ user.display or user.username }}</a> · {{ user.role }}<br><a href="/logout">Sign out</a>{% endif %}
+  </div>
+</nav>
+<main>{% block body %}{% endblock %}</main>
+</body></html>

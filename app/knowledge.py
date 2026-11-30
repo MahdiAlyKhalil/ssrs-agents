@@ -1,0 +1,242 @@
+"""Team knowledge: lessons the agents (or humans) propose, a human approves, and the platform hands to the agents
+in every run. Plus the scorecard numbers and the weekly retro digest that drive improvement over time."""
+import difflib
+import re
+import time
+
+from . import db
+from .config import KNOWLEDGE_CHARS, LIBRARY
+
+MAX_LESSON = 600
+
+
+def _norm(t):
+    return re.sub(r"\s+", " ", (t or "").strip().lower())
+
+
+def _agents_csv(v):
+    if not v or v == "*" or v == ["*"] or v == "all":
+        return "*"
+    if isinstance(v, str):
+        v = re.split(r"[,\s]+", v)
+    keys = {r["key"] for r in db.q("select key from agents")}
+    ok = sorted({k.strip().lower() for k in v if k and k.strip().lower() in keys})
+    return ",".join(ok) or "*"
+
+
+def similar(text, statuses=("proposed", "active")):
+    n = _norm(text)
+    marks = ",".join("?" * len(statuses))
+    for r in db.q(f"select * from lessons where status in ({marks})", statuses):
+        if difflib.SequenceMatcher(None, n, _norm(r["text"])).ratio() > 0.82:
+            return r
+    return None
+
+
+def propose(text, agents="*", tags="", source="agent", agent_id=None, task_id=None, status="proposed", by=None):
+    text = (text or "").strip()
+    if len(text) < 15:
+        raise ValueError("lesson too short (one concrete, reusable sentence or two)")
+    if len(text) > MAX_LESSON:
+        raise ValueError(f"lesson too long ({len(text)} chars, max {MAX_LESSON}): keep it to the reusable rule")
+    dup = similar(text)
+    if dup:
+        raise ValueError(f"already known as lesson #{dup['id']} ({dup['status']})")
+    if isinstance(tags, list):
+        tags = ",".join(tags)
+    return db.x("""insert into lessons(text,agents,tags,status,source,agent_id,task_id,created,decided,decided_by)
+                   values(?,?,?,?,?,?,?,?,?,?)""",
+                (text, _agents_csv(agents), str(tags or "")[:120], status, source, agent_id, task_id, db.now(),
+                 db.now() if status == "active" else None, by))
+
+
+def decide(lid, approve, by, text=None, agents=None, note=""):
+    r = db.one("select * from lessons where id=?", (lid,))
+    if not r:
+        return None
+    if text is not None and text.strip():
+        db.x("update lessons set text=? where id=?", (text.strip()[:MAX_LESSON * 2], lid))
+    if agents is not None:
+        db.x("update lessons set agents=? where id=?", (_agents_csv(agents), lid))
+    db.x("update lessons set status=?, decided=?, decided_by=?, note=? where id=?",
+         ("active" if approve else "rejected", db.now(), by, note, lid))
+    return db.one("select * from lessons where id=?", (lid,))
+
+
+def set_status(lid, status, by):
+    db.x("update lessons set status=?, decided=?, decided_by=? where id=?", (status, db.now(), by, lid))
+
+
+def for_agent(key):
+    return db.q("""select * from lessons where status='active' and (agents='*' or ','||agents||',' like ?)
+                   order by (source='seed') desc, id""", (f"%,{key},%",))
+
+
+def block(key):
+    """The 'team knowledge' section appended to an agent's instructions for one run."""
+    rows = for_agent(key)
+    if not rows:
+        return ""
+    out, size, used = [], 0, []
+    for r in rows:
+        line = f"- [L{r['id']}] {r['text']}"
+        if size + len(line) > KNOWLEDGE_CHARS:
+            out.append(f"- (+{len(rows) - len(used)} more lessons: use search_knowledge)")
+            break
+        out.append(line)
+        size += len(line)
+        used.append(r["id"])
+    if used:
+        db.x(f"update lessons set used=used+1 where id in ({','.join(map(str, used))})")
+    return ("\n\n# TEAM KNOWLEDGE (approved by the humans; follow it, it overrides older habits)\n"
+            + "\n".join(out) + "\n")
+
+
+def search(query, limit=10):
+    words = [w for w in re.findall(r"\w+", (query or "").lower()) if len(w) > 2]
+    rows = db.q("select id,text,agents,tags from lessons where status='active'")
+    scored = []
+    for r in rows:
+        hay = (r["text"] + " " + r["tags"]).lower()
+        s = sum(hay.count(w) for w in words)
+        if s:
+            scored.append((s, r))
+    scored.sort(key=lambda t: -t[0])
+    return [r for _, r in scored[:limit]]
+
+
+def library_files():
+    out = []
+    for p in sorted(LIBRARY.rglob("*")):
+        if p.is_file():
+            desc = ""
+            try:
+                head = p.read_text(encoding="utf-8-sig", errors="replace")[:600]
+                m = re.search(r"(?:PURPOSE|Purpose):\s*(.+)", head)
+                desc = m.group(1).strip() if m else head.strip().splitlines()[0][:160]
+            except Exception:
+                pass
+            out.append({"path": str(p), "name": p.relative_to(LIBRARY).as_posix(), "bytes": p.stat().st_size,
+                        "about": desc})
+    return out
+
+
+# ---------- scorecard ----------
+def _week_start(ts):
+    lt = time.localtime(ts)
+    midnight = time.mktime(lt[:3] + (0, 0, 0, 0, 0, -1))
+    return int(midnight - lt.tm_wday * 86400)
+
+
+def task_rows(limit=60):
+    return db.q("""select t.id, t.title, t.status, t.created, t.finished, t.model, t.rating, t.rating_note, t.rated_by,
+                          a.name aname, a.emoji, a.key akey, a.model amodel,
+                          coalesce(sum(u.input_tokens+u.cache_create+u.cache_read+u.output_tokens),0) tokens,
+                          coalesce(sum(u.output_tokens),0) outp, coalesce(sum(u.duration_ms),0) ms, count(u.id) runs
+                   from tasks t join agents a on a.id=t.to_agent left join usage u on u.task_id=t.id
+                   group by t.id order by t.id desc limit ?""", (limit,))
+
+
+def weekly(weeks=8):
+    since = _week_start(time.time()) - (weeks - 1) * 7 * 86400
+    tasks = db.q("""select t.id, t.created, t.status, t.rating,
+                           coalesce(sum(u.input_tokens+u.cache_create+u.cache_read+u.output_tokens),0) tokens,
+                           coalesce(sum(u.duration_ms),0) ms
+                    from tasks t left join usage u on u.task_id=t.id where t.created>=? group by t.id""", (since,))
+    chat = db.q("""select ts, input_tokens+cache_create+cache_read+output_tokens tokens from usage
+                   where task_id is null and ts>=?""", (since,))
+    appr = db.q("select created, status from approvals where created>=?", (since,))
+    les = db.q("select decided, status from lessons where status='active' and source<>'seed' and decided>=?", (since,))
+    out = []
+    for i in range(weeks):
+        ws = since + i * 7 * 86400
+        we = ws + 7 * 86400
+        t = [r for r in tasks if ws <= r["created"] < we]
+        n = len(t)
+        out.append({
+            "week": time.strftime("%d %b", time.localtime(ws)), "tasks": n,
+            "avg_tokens": int(sum(r["tokens"] for r in t) / n) if n else 0,
+            "avg_secs": round(sum(r["ms"] for r in t) / n / 1000) if n else 0,
+            "errors": sum(r["status"] == "error" for r in t),
+            "good": sum(r["rating"] == 1 for r in t), "bad": sum(r["rating"] == -1 for r in t),
+            "chat_tokens": sum(r["tokens"] for r in chat if ws <= r["ts"] < we),
+            "approved": sum(a["status"] == "approved" for a in appr if ws <= a["created"] < we),
+            "denied": sum(a["status"] == "denied" for a in appr if ws <= a["created"] < we),
+            "lessons": sum(ws <= (r["decided"] or 0) < we for r in les),
+        })
+    return out
+
+
+def per_agent(days=7):
+    now = time.time()
+    rows = []
+    for a in db.q("select id, name, emoji, key, model from agents where enabled=1 order by can_delegate desc, id"):
+        cur = db.one("""select count(distinct task_id) n, coalesce(sum(input_tokens+cache_create+cache_read+output_tokens),0) tok,
+                        coalesce(sum(duration_ms),0) ms from usage where agent_id=? and task_id is not null and ts>=?""",
+                     (a["id"], now - days * 86400))
+        prev = db.one("""select count(distinct task_id) n, coalesce(sum(input_tokens+cache_create+cache_read+output_tokens),0) tok,
+                         coalesce(sum(duration_ms),0) ms from usage where agent_id=? and task_id is not null and ts>=? and ts<?""",
+                      (a["id"], now - 2 * days * 86400, now - days * 86400))
+        rate = db.one("""select sum(rating=1) good, sum(rating=-1) bad from tasks where to_agent=? and created>=?""",
+                      (a["id"], now - days * 86400))
+        a.update(tasks=cur["n"], avg=int(cur["tok"] / cur["n"]) if cur["n"] else 0,
+                 secs=round(cur["ms"] / cur["n"] / 1000) if cur["n"] else 0,
+                 prev_avg=int(prev["tok"] / prev["n"]) if prev["n"] else 0,
+                 good=rate["good"] or 0, bad=rate["bad"] or 0, lessons=len(for_agent(a["key"])))
+        rows.append(a)
+    return rows
+
+
+def repeated_titles(days=30):
+    """Tasks that look like the same question asked again (rediscovery = a missing lesson)."""
+    rows = db.q("select id, title from tasks where created>=? order by id", (time.time() - days * 86400,))
+    groups, seen = [], set()
+    for i, r in enumerate(rows):
+        if r["id"] in seen:
+            continue
+        g = [r]
+        for s in rows[i + 1:]:
+            if s["id"] not in seen and difflib.SequenceMatcher(None, _norm(r["title"]), _norm(s["title"])).ratio() > 0.6:
+                g.append(s)
+                seen.add(s["id"])
+        if len(g) > 1:
+            groups.append(g)
+    return groups
+
+
+# ---------- weekly retro ----------
+def retro_digest(days=7):
+    since = time.time() - days * 86400
+    parts = []
+    bad = db.q("""select t.id, t.title, t.rating_note, a.key from tasks t join agents a on a.id=t.to_agent
+                  where t.rating=-1 and t.created>=?""", (since,))
+    if bad:
+        parts.append("Tasks the humans rated 👎:\n" + "\n".join(
+            f"- #{r['id']} ({r['key']}) {r['title']}: {r['rating_note'] or '(no note)'}" for r in bad))
+    good = db.q("""select t.id, t.title, t.rating_note, a.key from tasks t join agents a on a.id=t.to_agent
+                   where t.rating=1 and t.rating_note<>'' and t.created>=?""", (since,))
+    if good:
+        parts.append("Tasks rated 👍 with a note:\n" + "\n".join(
+            f"- #{r['id']} ({r['key']}) {r['title']}: {r['rating_note']}" for r in good))
+    den = db.q("select id, title, note from approvals where status='denied' and decided>=?", (since,))
+    if den:
+        parts.append("Approvals the humans DENIED:\n" + "\n".join(
+            f"- #{r['id']} {r['title']}: {r['note'] or '(no note)'}" for r in den))
+    err = db.q("""select t.id, t.title, substr(t.result,1,300) r, a.key from tasks t join agents a on a.id=t.to_agent
+                  where t.status='error' and t.created>=?""", (since,))
+    if err:
+        parts.append("Tasks that FAILED:\n" + "\n".join(f"- #{r['id']} ({r['key']}) {r['title']}: {r['r']}" for r in err))
+    heavy = [r for r in task_rows(200) if (r["created"] or 0) >= since]
+    heavy.sort(key=lambda r: -r["tokens"])
+    if heavy:
+        parts.append("Most expensive tasks (tokens incl. re-read context):\n" + "\n".join(
+            f"- #{r['id']} ({r['akey']}, {r['model'] or r['amodel']}) {r['title']}: {r['tokens']:,} tokens, "
+            f"{r['ms'] // 1000}s" for r in heavy[:6]))
+    rep = repeated_titles(30)
+    if rep:
+        parts.append("Same question asked more than once (a lesson was missing):\n" + "\n".join(
+            "- " + " | ".join(f"#{t['id']} {t['title']}" for t in g) for g in rep[:6]))
+    prop = db.q("select id, text from lessons where status='proposed'")
+    if prop:
+        parts.append("Lessons still waiting for the human: " + ", ".join(f"#{r['id']}" for r in prop))
+    return "\n\n".join(parts)

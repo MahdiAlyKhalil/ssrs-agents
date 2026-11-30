@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PURPOSE: tested All Companies skeleton (house company dropdown like 3715/2067 + whitelisted sp_executesql main dataset). -->
+<!-- HOW TO USE: new_report_from_template, then replace every TODO (rdl_find 'TODO'): title, DataSet_Main SQL/fields, table columns. -->
+<!-- Keep: DataSet_UserComp, DataSet_CompDetails, DataSet_Location, P_Company/P_CompanyPath/P_Location, the whitelist block, header/footer. -->
+<Report xmlns="http://schemas.microsoft.com/sqlserver/reporting/2008/01/reportdefinition" xmlns:rd="http://schemas.microsoft.com/SQLServer/reporting/reportdesigner">
+  <AutoRefresh>0</AutoRefresh>
+  <DataSources>
+    <DataSource Name="{@MAIN_DS}">
+      <DataSourceReference>{@MAIN_DS}</DataSourceReference>
+      <rd:SecurityType>None</rd:SecurityType>
+    </DataSource>
+  </DataSources>
+  <DataSets>
+    <DataSet Name="DataSet_UserComp">
+      <Query>
+        <DataSourceName>{@MAIN_DS}</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@P_User"><Value>=MID(code.username,InStr(code.username,"\")+1,LEN(code.username))</Value></QueryParameter>
+        </QueryParameters>
+        <CommandText>exec [{@PROC_COMPANIES}] @P_User</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Company"><DataField>Company</DataField><rd:TypeName>System.String</rd:TypeName></Field>
+        <Field Name="user_id"><DataField>user id</DataField><rd:TypeName>System.String</rd:TypeName></Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="DataSet_CompDetails">
+      <Query>
+        <DataSourceName>{@MAIN_DS}</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@P_Company"><Value>=Parameters!P_Company.Value</Value></QueryParameter>
+        </QueryParameters>
+        <CommandText>select fullpath as Code, RTRIM(Company) as descr
+from {@COMPANY_DB}.dbo.[Company details] with (nolock)
+where RTRIM(Company) = @P_Company
+  and Company not like '%-TEST%';</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Code"><DataField>Code</DataField><rd:TypeName>System.String</rd:TypeName></Field>
+        <Field Name="descr"><DataField>descr</DataField><rd:TypeName>System.String</rd:TypeName></Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="DataSet_Location">
+      <Query>
+        <DataSourceName>{@MAIN_DS}</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@P_CompanyPath"><Value>=Parameters!P_CompanyPath.Value</Value></QueryParameter>
+          <QueryParameter Name="@P_User"><Value>=MID(code.username,InStr(code.username,"\")+1,LEN(code.username))</Value></QueryParameter>
+        </QueryParameters>
+        <CommandText>exec [{@PROC_LOCATIONS}] @P_CompanyPath, @P_User</CommandText>
+      </Query>
+      <Fields>
+        <Field Name="Code"><DataField>Code</DataField><rd:TypeName>System.String</rd:TypeName></Field>
+        <Field Name="Name"><DataField>Name</DataField><rd:TypeName>System.String</rd:TypeName></Field>
+      </Fields>
+    </DataSet>
+    <DataSet Name="DataSet_Main">
+      <Query>
+        <DataSourceName>{@MAIN_DS}</DataSourceName>
+        <QueryParameters>
+          <QueryParameter Name="@P_CompanyPath"><Value>=Parameters!P_CompanyPath.Value</Value></QueryParameter>
+          <QueryParameter Name="@Location"><Value>=Parameters!P_Location.Value</Value></QueryParameter>
+          <QueryParameter Name="@StartDate"><Value>=Parameters!P_StartDate.Value</Value></QueryParameter>
+          <QueryParameter Name="@EndDate"><Value>=Parameters!P_EndDate.Value</Value></QueryParameter>
+        </QueryParameters>
+        <CommandText>/* TODO: replace the example query (sales by item). KEEP the whitelist block and the {TOKEN} replacement. */
+DECLARE @sql nvarchar(max);
+IF @P_CompanyPath IS NULL OR NOT EXISTS (SELECT 1 FROM {@COMPANY_DB}.dbo.[Company details] AS cd WITH (NOLOCK)
+        WHERE cd.[FullPath] = @P_CompanyPath COLLATE Latin1_General_BIN AND cd.[Company] NOT LIKE '%-TEST%')
+BEGIN
+    RAISERROR('Invalid company', 16, 1);
+    RETURN;
+END
+SET @sql = REPLACE(N'
+SELECT ve.[Item No_]                     AS [Item No],
+       CAST(SUM(ve.[Sales Amount (Actual)]) AS decimal(19,2))  AS [Sales Amount],   -- always CAST: NAV decimal(38,20) overflows SSRS
+       CAST(-SUM(ve.[Invoiced Quantity]) AS decimal(19,2))     AS [Quantity]
+FROM {VE} AS ve WITH (NOLOCK)
+WHERE ve.[Item Ledger Entry Type] = 1
+  AND ve.[Location Code] = @Location
+  AND ve.[Posting Date] &gt;= @StartDate AND ve.[Posting Date] &lt; DATEADD(DAY, 1, @EndDate)
+GROUP BY ve.[Item No_]
+HAVING SUM(ve.[Sales Amount (Actual)]) &lt;&gt; 0
+ORDER BY [Sales Amount] DESC;', N'{VE}', @P_CompanyPath + N'$Value Entry]');
+EXEC sp_executesql @sql,
+     N'@Location varchar(10), @StartDate date, @EndDate date',
+     @Location = @Location, @StartDate = @StartDate, @EndDate = @EndDate;</CommandText>
+      </Query>
+      <Fields>
+        <!-- TODO: one Field per output column of DataSet_Main -->
+        <Field Name="Item_No"><DataField>Item No</DataField><rd:TypeName>System.String</rd:TypeName></Field>
+        <Field Name="Sales_Amount"><DataField>Sales Amount</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field>
+        <Field Name="Quantity"><DataField>Quantity</DataField><rd:TypeName>System.Decimal</rd:TypeName></Field>
+      </Fields>
+    </DataSet>
+  </DataSets>
+  <Body>
+    <ReportItems>
+      <Textbox Name="txtTitle"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>TODO Report Title</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>14pt</FontSize><FontWeight>Bold</FontWeight><Color>#1F3864</Color></Style></TextRun></TextRuns></Paragraph></Paragraphs><Top>0in</Top><Left>0in</Left><Height>0.3in</Height><Width>7.5in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
+      <Textbox Name="txtParams"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns>
+        <TextRun><Value>Company: </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><Color>#404040</Color><FontWeight>Bold</FontWeight></Style></TextRun>
+        <TextRun><Value>=Parameters!P_Company.Value</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><Color>#404040</Color></Style></TextRun>
+        <TextRun><Value xml:space="preserve">     Location: </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><Color>#404040</Color><FontWeight>Bold</FontWeight></Style></TextRun>
+        <TextRun><Value>=Parameters!P_Location.Label</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><Color>#404040</Color></Style></TextRun>
+        <TextRun><Value xml:space="preserve">     From: </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><Color>#404040</Color><FontWeight>Bold</FontWeight></Style></TextRun>
+        <TextRun><Value>=Format(Parameters!P_StartDate.Value, "yyyy-MM-dd")</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><Color>#404040</Color></Style></TextRun>
+        <TextRun><Value xml:space="preserve">     To: </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><Color>#404040</Color><FontWeight>Bold</FontWeight></Style></TextRun>
+        <TextRun><Value>=Format(Parameters!P_EndDate.Value, "yyyy-MM-dd")</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><Color>#404040</Color></Style></TextRun>
+      </TextRuns></Paragraph></Paragraphs><Top>0.32in</Top><Left>0in</Left><Height>0.25in</Height><Width>7.5in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
+      <Tablix Name="tblMain">
+        <TablixBody>
+          <TablixColumns>
+            <!-- TODO: one TablixColumn per column. Widths per library/STYLE.md (0.17cm per char + 0.3cm); total body <= 28.5cm -->
+            <TablixColumn><Width>1.5in</Width></TablixColumn>
+            <TablixColumn><Width>1.3in</Width></TablixColumn>
+            <TablixColumn><Width>1in</Width></TablixColumn>
+          </TablixColumns>
+          <TablixRows>
+            <TablixRow>
+              <Height>0.25in</Height>
+              <TablixCells>
+                <TablixCell><CellContents><Textbox Name="H1"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Item No</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><FontWeight>Bold</FontWeight><Color>White</Color></Style></TextRun></TextRuns></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><BackgroundColor>#2F5496</BackgroundColor><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>2pt</PaddingTop><PaddingBottom>2pt</PaddingBottom></Style></Textbox></CellContents></TablixCell>
+                <TablixCell><CellContents><Textbox Name="H2"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Sales Amount</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><FontWeight>Bold</FontWeight><Color>White</Color></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><BackgroundColor>#2F5496</BackgroundColor><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>2pt</PaddingTop><PaddingBottom>2pt</PaddingBottom></Style></Textbox></CellContents></TablixCell>
+                <TablixCell><CellContents><Textbox Name="H3"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Quantity</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><FontWeight>Bold</FontWeight><Color>White</Color></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><BackgroundColor>#2F5496</BackgroundColor><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>2pt</PaddingTop><PaddingBottom>2pt</PaddingBottom></Style></Textbox></CellContents></TablixCell>
+              </TablixCells>
+            </TablixRow>
+            <TablixRow>
+              <Height>0.22in</Height>
+              <TablixCells>
+                <TablixCell><CellContents><Textbox Name="D1"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Fields!Item_No.Value</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><Color>#262626</Color></Style></TextRun></TextRuns></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><BottomBorder><Color>#D9D9D9</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><BackgroundColor>=IIf(RowNumber(Nothing) Mod 2 = 0, "#F2F5FA", "White")</BackgroundColor><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>2pt</PaddingTop><PaddingBottom>2pt</PaddingBottom></Style></Textbox></CellContents></TablixCell>
+                <TablixCell><CellContents><Textbox Name="D2"><CanGrow>false</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Fields!Sales_Amount.Value</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><Color>=IIf(Me.Value &lt; 0, "#C00000", "#262626")</Color><Format>#,0;-#,0;0</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><BottomBorder><Color>#D9D9D9</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><BackgroundColor>=IIf(RowNumber(Nothing) Mod 2 = 0, "#F2F5FA", "White")</BackgroundColor><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>2pt</PaddingTop><PaddingBottom>2pt</PaddingBottom></Style></Textbox></CellContents></TablixCell>
+                <TablixCell><CellContents><Textbox Name="D3"><CanGrow>false</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Fields!Quantity.Value</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><Color>=IIf(Me.Value &lt; 0, "#C00000", "#262626")</Color><Format>#,0;-#,0;0</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><BottomBorder><Color>#D9D9D9</Color><Style>Solid</Style><Width>0.5pt</Width></BottomBorder><BackgroundColor>=IIf(RowNumber(Nothing) Mod 2 = 0, "#F2F5FA", "White")</BackgroundColor><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>2pt</PaddingTop><PaddingBottom>2pt</PaddingBottom></Style></Textbox></CellContents></TablixCell>
+              </TablixCells>
+            </TablixRow>
+            <TablixRow>
+              <Height>0.22in</Height>
+              <TablixCells>
+                <TablixCell><CellContents><Textbox Name="T1"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>Total</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><FontWeight>Bold</FontWeight><Color>#1F3864</Color></Style></TextRun></TextRuns></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>#1F3864</Color><Style>Solid</Style><Width>1pt</Width></TopBorder><BackgroundColor>#D9E1F2</BackgroundColor><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>2pt</PaddingTop><PaddingBottom>2pt</PaddingBottom></Style></Textbox></CellContents></TablixCell>
+                <TablixCell><CellContents><Textbox Name="T2"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Sum(Fields!Sales_Amount.Value)</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><FontWeight>Bold</FontWeight><Color>#1F3864</Color><Format>#,0;-#,0;0</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>#1F3864</Color><Style>Solid</Style><Width>1pt</Width></TopBorder><BackgroundColor>#D9E1F2</BackgroundColor><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>2pt</PaddingTop><PaddingBottom>2pt</PaddingBottom></Style></Textbox></CellContents></TablixCell>
+                <TablixCell><CellContents><Textbox Name="T3"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Sum(Fields!Quantity.Value)</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>8pt</FontSize><FontWeight>Bold</FontWeight><Color>#1F3864</Color><Format>#,0;-#,0;0</Format></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Style><Border><Style>None</Style></Border><TopBorder><Color>#1F3864</Color><Style>Solid</Style><Width>1pt</Width></TopBorder><BackgroundColor>#D9E1F2</BackgroundColor><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight><PaddingTop>2pt</PaddingTop><PaddingBottom>2pt</PaddingBottom></Style></Textbox></CellContents></TablixCell>
+              </TablixCells>
+            </TablixRow>
+          </TablixRows>
+        </TablixBody>
+        <TablixColumnHierarchy>
+          <TablixMembers>
+            <TablixMember /><TablixMember /><TablixMember />
+          </TablixMembers>
+        </TablixColumnHierarchy>
+        <TablixRowHierarchy>
+          <TablixMembers>
+            <TablixMember><FixedData>true</FixedData><KeepWithGroup>After</KeepWithGroup><RepeatOnNewPage>true</RepeatOnNewPage></TablixMember>
+            <TablixMember><Group Name="Details" /></TablixMember>
+            <TablixMember><Visibility><Hidden>=CountRows("DataSet_Main") = 0</Hidden></Visibility><KeepWithGroup>Before</KeepWithGroup></TablixMember>
+          </TablixMembers>
+        </TablixRowHierarchy>
+        <DataSetName>DataSet_Main</DataSetName>
+        <NoRowsMessage>No data for the selected company, location and dates.</NoRowsMessage>
+        <Top>0.7in</Top>
+        <Left>0in</Left>
+        <Height>0.69in</Height>
+        <Width>3.8in</Width>
+        <Style><Border><Style>None</Style></Border></Style>
+      </Tablix>
+    </ReportItems>
+    <Height>1.6in</Height>
+    <Style><BackgroundColor>White</BackgroundColor></Style>
+  </Body>
+  <Width>7.5in</Width>
+  <Page>
+    <PageHeader>
+      <Height>0.3in</Height>
+      <PrintOnFirstPage>true</PrintOnFirstPage>
+      <PrintOnLastPage>true</PrintOnLastPage>
+      <ReportItems>
+        <Textbox Name="txtHdrReport"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>="Report: " &amp; REPLACE(Globals!ReportName,".rdl","")</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>7pt</FontSize><Color>#7F7F7F</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Top>0.02in</Top><Left>0in</Left><Height>0.22in</Height><Width>4.5in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
+        <Textbox Name="txtHdrUser"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Parameters!P_Company.Value</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>7pt</FontSize><Color>#7F7F7F</Color></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Top>0.02in</Top><Left>4.5in</Left><Height>0.22in</Height><Width>3in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
+      </ReportItems>
+      <Style><Border><Style>None</Style></Border></Style>
+    </PageHeader>
+    <PageFooter>
+      <Height>0.3in</Height>
+      <PrintOnFirstPage>true</PrintOnFirstPage>
+      <PrintOnLastPage>true</PrintOnLastPage>
+      <ReportItems>
+        <Textbox Name="txtFtrExec"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>="Run " &amp; Format(Globals!ExecutionTime, "dd/MM/yyyy HH:mm") &amp; " by " &amp; User!UserID</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>7pt</FontSize><Color>#7F7F7F</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Top>0.02in</Top><Left>0in</Left><Height>0.22in</Height><Width>4.5in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
+        <Textbox Name="txtFtrPage"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>="Page " &amp; Globals!PageNumber &amp; " of " &amp; Globals!TotalPages</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>7pt</FontSize><Color>#7F7F7F</Color></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Top>0.02in</Top><Left>4.5in</Left><Height>0.22in</Height><Width>3in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
+      </ReportItems>
+      <Style><Border><Style>None</Style></Border></Style>
+    </PageFooter>
+    <PageHeight>21cm</PageHeight>
+    <PageWidth>29.7cm</PageWidth>
+    <LeftMargin>0.6cm</LeftMargin>
+    <RightMargin>0.6cm</RightMargin>
+    <TopMargin>0.6cm</TopMargin>
+    <BottomMargin>0.6cm</BottomMargin>
+    <Style />
+  </Page>
+  <ReportParameters>
+    <ReportParameter Name="P_Company">
+      <DataType>String</DataType>
+      <Prompt>Company</Prompt>
+      <ValidValues>
+        <DataSetReference>
+          <DataSetName>DataSet_UserComp</DataSetName>
+          <ValueField>Company</ValueField>
+          <LabelField>Company</LabelField>
+        </DataSetReference>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="P_CompanyPath">
+      <DataType>String</DataType>
+      <DefaultValue>
+        <DataSetReference>
+          <DataSetName>DataSet_CompDetails</DataSetName>
+          <ValueField>Code</ValueField>
+        </DataSetReference>
+      </DefaultValue>
+      <Hidden>true</Hidden>
+    </ReportParameter>
+    <ReportParameter Name="P_Location">
+      <DataType>String</DataType>
+      <Prompt>Location</Prompt>
+      <ValidValues>
+        <DataSetReference>
+          <DataSetName>DataSet_Location</DataSetName>
+          <ValueField>Code</ValueField>
+          <LabelField>Name</LabelField>
+        </DataSetReference>
+      </ValidValues>
+    </ReportParameter>
+    <ReportParameter Name="P_StartDate">
+      <DataType>DateTime</DataType>
+      <DefaultValue><Values><Value>=DateAdd("d", -30, Today())</Value></Values></DefaultValue>
+      <Prompt>From Date</Prompt>
+    </ReportParameter>
+    <ReportParameter Name="P_EndDate">
+      <DataType>DateTime</DataType>
+      <DefaultValue><Values><Value>=DateAdd("d", -1, Today())</Value></Values></DefaultValue>
+      <Prompt>To Date</Prompt>
+    </ReportParameter>
+  </ReportParameters>
+  <Code>Public Function UserName()
+Try
+Return Report.User!UserID
+Catch
+Return "{@DEV_USER}"
+End Try
+End Function
+</Code>
+  <Language>en-US</Language>
+</Report>

@@ -1,0 +1,72 @@
+{% extends "base.html" %}{% block body %}
+<h2>💡 Team knowledge</h2>
+<div class="sub">Lessons the team keeps. Active lessons are given to the agents they apply to on every run, so the
+  next task starts knowing them. Agents propose lessons; a human approves them. Your 👎 notes on tasks become drafts here too.</div>
+{% if msg %}<div class="note" style="margin-bottom:12px;color:var(--ok)">{{ msg }}</div>{% endif %}
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+<div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+  {% for s, label in [('proposed','Waiting for approval'),('active','Active'),('rejected','Rejected'),('retired','Retired')] %}
+  <a class="btn {{ '' if show==s else 'ghost' }}" href="/knowledge?show={{ s }}">{{ label }} ({{ counts.get(s, 0) }})</a>
+  {% endfor %}
+</div>
+
+{% for r in rows %}
+<div class="card" style="margin-bottom:10px">
+  <div style="display:flex;justify-content:space-between;gap:10px">
+    <div class="role">#{{ r.id }} · for <b>{{ 'everyone' if r.agents=='*' else r.agents }}</b>{% if r.tags %} · {{ r.tags }}{% endif %}
+      · from {{ r.emoji or '' }} {{ r.aname or r.source }}{% if r.task_id %} (task #{{ r.task_id }}){% endif %} · {{ r.created|ago }}
+      {% if r.status=='active' %} · given {{ r.used }}×{% endif %}
+      {% if r.decided_by %} · {{ r.status }} by {{ r.decided_by }}{% endif %}</div>
+    <span class="pill {{ 'pending' if r.status=='proposed' else ('approved' if r.status=='active' else 'denied') }}">{{ r.status }}</span>
+  </div>
+  {% if can('approver') and r.status in ('proposed','active') %}
+  <form method="post" action="/knowledge/{{ r.id }}/{{ 'decide' if r.status=='proposed' else 'status' }}" style="margin-top:8px">
+    <textarea name="text" rows="2" style="min-height:54px">{{ r.text }}</textarea>
+    <div style="display:flex;gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap">
+      <input type="text" name="agents" value="{{ r.agents }}" title="* = everyone, or agent keys: {{ keys|join(', ') }}" style="max-width:260px">
+      {% if r.status=='proposed' %}
+        <input type="text" name="note" placeholder="Optional note to the agent" style="max-width:260px">
+        <button class="ok" name="decision" value="approve">Approve</button>
+        <button class="bad" name="decision" value="reject">Reject</button>
+      {% else %}
+        <button class="ghost" name="status" value="active">Save edit</button>
+        <button class="bad" name="status" value="retired">Retire</button>
+      {% endif %}
+    </div>
+  </form>
+  {% else %}
+  <p style="white-space:pre-wrap;margin:6px 0 0">{{ r.text }}</p>
+  {% if r.note %}<div class="role">Note: {{ r.note }}</div>{% endif %}
+  {% if can('approver') and r.status in ('rejected','retired') %}
+  <form method="post" action="/knowledge/{{ r.id }}/status"><button class="ghost" name="status" value="active">Re-activate</button></form>{% endif %}
+  {% endif %}
+</div>
+{% else %}<div class="note">Nothing here.</div>{% endfor %}
+
+{% if can('approver') %}
+<div class="card" style="margin-top:18px">
+  <h3>Add a lesson yourself</h3>
+  <div class="role">A rule, data quirk or correction the team should always know. It is active immediately.</div>
+  <form method="post" action="/knowledge/new">
+    <label>Lesson (one or two concrete sentences)</label>
+    <textarea name="text" rows="2" required placeholder="e.g. For RMG, exclude location 99999 (internal transfers) from all sales figures."></textarea>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <input type="text" name="agents" value="*" title="* = everyone, or agent keys: {{ keys|join(', ') }}" style="max-width:260px">
+      <input type="text" name="tags" placeholder="tags, e.g. sales,rmg" style="max-width:260px">
+      <button>Add</button>
+    </div>
+    <div class="role" style="margin-top:4px">Agent keys: {{ keys|join(', ') }}</div>
+  </form>
+</div>
+{% endif %}
+
+<div class="card" style="margin-top:18px">
+  <h3>📦 Building blocks library</h3>
+  <div class="role">Tested templates and snippets the agents start from instead of reading old reports
+    (folder <code>library\</code>; agents can read but not change it).</div>
+  <table style="margin-top:6px"><tr><th>File</th><th>What it is</th><th>Size</th></tr>
+  {% for f in lib %}<tr><td><code>{{ f.name }}</code></td><td>{{ f.about }}</td><td>{{ (f.bytes/1024)|round(1) }} KB</td></tr>
+  {% else %}<tr><td colspan="3" class="role">Empty.</td></tr>{% endfor %}</table>
+</div>
+{% endblock %}

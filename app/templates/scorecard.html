@@ -1,0 +1,68 @@
+{% extends "base.html" %}{% block body %}
+<h2>🏁 Scorecard</h2>
+<div class="sub">Is the team getting better and cheaper? Tokens include the context each step re-reads (that is what
+  fills the subscription limit). Rate tasks 👍/👎: your notes feed the weekly retro and become lesson drafts.</div>
+{% if msg %}<div class="note" style="margin-bottom:12px;color:var(--ok)">{{ msg }}</div>{% endif %}
+
+<div class="row">
+<div class="card">
+  <h3>Per week</h3>
+  <table style="margin-top:6px">
+    <tr><th>Week of</th><th>Tasks</th><th style="width:34%">Avg tokens / task</th><th>Avg time</th><th>👍 / 👎</th><th>Errors</th><th>Approved / denied</th><th>New lessons</th></tr>
+    {% for w in weeks %}<tr>
+      <td>{{ w.week }}</td><td>{{ w.tasks }}</td>
+      <td>{% if w.tasks %}<div style="display:flex;align-items:center;gap:8px"><div class="bar" style="width:{{ (w.avg_tokens / wmax * 100)|round(0) }}%;min-width:2px"></div><span>{{ w.avg_tokens|k }}</span></div>{% else %}<span class="role">–</span>{% endif %}</td>
+      <td>{{ w.avg_secs ~ ' s' if w.tasks else '–' }}</td><td>{{ w.good }} / {{ w.bad }}</td><td>{{ w.errors }}</td>
+      <td>{{ w.approved }} / {{ w.denied }}</td><td>{{ w.lessons }}</td></tr>{% endfor %}
+  </table>
+</div>
+</div>
+
+<div class="row" style="margin-top:14px">
+<div class="card">
+  <h3>Per agent (last 7 days vs the 7 before)</h3>
+  <table style="margin-top:6px"><tr><th>Agent</th><th>Model</th><th>Tasks</th><th>Avg tokens / task</th><th>Before</th><th>Avg time</th><th>👍 / 👎</th><th>Lessons</th></tr>
+  {% for a in per_agent %}<tr><td>{{ a.emoji }} {{ a.name }}</td><td>{{ a.model }}</td><td>{{ a.tasks }}</td>
+    <td>{{ a.avg|k if a.tasks else '–' }}{% if a.tasks and a.prev_avg %} {% if a.avg < a.prev_avg %}<span style="color:var(--ok)">▼ {{ ((1 - a.avg / a.prev_avg) * 100)|round(0)|int }}%</span>{% else %}<span style="color:var(--warn)">▲ {{ ((a.avg / a.prev_avg - 1) * 100)|round(0)|int }}%</span>{% endif %}{% endif %}</td>
+    <td>{{ a.prev_avg|k if a.prev_avg else '–' }}</td><td>{{ a.secs ~ ' s' if a.tasks else '–' }}</td><td>{{ a.good }} / {{ a.bad }}</td><td>{{ a.lessons }}</td></tr>{% endfor %}
+  </table>
+</div>
+<div class="side" style="width:300px">
+  <div class="card">
+    <h3>🔁 Weekly retro</h3>
+    <div class="role">{% if retro_days %}Every {{ retro_days }} days (when there was work), Marcus reviews the 👎 notes, denials, failures,
+      token sinks and repeated questions, then proposes lessons and instruction changes for you to approve.{% else %}Automatic retro is off (RETRO_DAYS=0).{% endif %}
+      Last: {{ last_retro|clock if last_retro else 'never' }}.</div>
+    {% if can('approver') %}<form method="post" action="/scorecard/retro" style="margin-top:8px"><button class="ghost" style="width:100%">Run retro now</button></form>{% endif %}
+  </div>
+  <div class="card">
+    <h3>🗜 Chat context</h3>
+    <div class="role">Re-read on every reply. Condensed automatically above {{ condense_at|k }}.</div>
+    {% for a in ctx_rows %}<div class="kv"><span>{{ a.emoji }} {{ a.name }}</span><b>{{ (a.ctx_tokens or 0)|k if a.session_id else 'fresh' }}</b></div>{% endfor %}
+  </div>
+  {% if repeated %}<div class="card">
+    <h3>🔁 Asked more than once (30 days)</h3>
+    <div class="role">Same question re-researched: a lesson is probably missing.</div>
+    {% for g in repeated %}<div class="role" style="margin-top:6px">{% for t in g %}#{{ t.id }} {{ t.title }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>{% endfor %}
+  </div>{% endif %}
+</div>
+</div>
+
+<div class="card" style="margin-top:14px">
+  <h3>Recent tasks</h3>
+  <table style="margin-top:6px"><tr><th>#</th><th>Task</th><th>Agent</th><th>Model</th><th>Tokens</th><th>Time</th><th>Status</th><th>Your rating</th></tr>
+  {% for t in tasks %}<tr>
+    <td>{{ t.id }}</td><td>{{ t.title }}</td><td>{{ t.emoji }} {{ t.aname }}</td><td>{{ t.model or t.amodel }}</td>
+    <td>{{ t.tokens|k }}</td><td>{{ fmt_ms(t.ms) }}</td><td><span class="pill {{ t.status }}">{{ t.status }}</span></td>
+    <td>{% if t.rating %}{{ '👍' if t.rating > 0 else '👎' }}{% if t.rating_note %} <span class="role">{{ t.rating_note }}</span>{% endif %}
+        <span class="role">({{ t.rated_by }})</span>{% endif %}
+      {% if can('member') and t.status in ('done','error') %}
+      <details{% if t.rating %} style="display:inline"{% endif %}><summary class="role" style="cursor:pointer">{{ 'change' if t.rating else 'rate' }}</summary>
+        <form method="post" action="/tasks/{{ t.id }}/rate" style="display:flex;gap:6px;margin-top:4px;min-width:280px">
+          <input type="text" name="note" placeholder="What was wrong / good? (👎 notes become lesson drafts)">
+          <button class="ok" name="rating" value="1" title="Good">👍</button>
+          <button class="bad" name="rating" value="-1" title="Bad">👎</button>
+        </form></details>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="8" class="role">No tasks yet.</td></tr>{% endfor %}</table>
+</div>
+{% endblock %}

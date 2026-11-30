@@ -1,0 +1,25 @@
+{% extends "base.html" %}{% block body %}
+<h2>Approvals</h2><div class="sub">Nothing touches a real report until you approve here. Promotion backs up the original first.</div>
+{% for r in rows %}
+<div class="card" style="margin-bottom:12px">
+  <div style="display:flex;justify-content:space-between;gap:10px"><h3>#{{ r.id }} {{ r.title }}</h3><span class="pill {{ r.status }}">{{ r.status }}</span></div>
+  <div class="role">{{ r.emoji }} {{ r.aname }} · {{ r.created|ago }} · {{ r.kind }}</div>
+  <p style="white-space:pre-wrap">{{ r.summary }}</p>
+  {% if r.copy_id %}
+    <div class="role">Original: {{ r.original }}<br>Working copy: {{ r.working }} ({{ r.cstatus }})</div>
+    {% if r.status=='pending' %}<div hx-get="/copies/{{ r.copy_id }}/check" hx-trigger="load" hx-swap="innerHTML" class="role">validating…</div>{% endif %}
+    <details style="margin:8px 0"><summary>Show diff (original → working copy)</summary>
+      <pre class="diff" hx-get="/approvals/{{ r.id }}/diff" hx-trigger="load once" hx-swap="innerHTML">loading…</pre></details>
+  {% endif %}
+  {% if r.kind=='report_live' %}<div class="role">See <a href="/publishing">Publishing</a> for the test link and test runs. Approving makes the change on the {{ 'report server' }}.</div>{% endif %}
+  {% if r.decided_by %}<div class="role">Decided by {{ r.decided_by }} · {{ r.decided|clock }}</div>{% endif %}
+  {% if r.status=='pending' and can('approver') %}
+  <form method="post" action="/approvals/{{ r.id }}/decide" style="display:flex;gap:8px;align-items:center">
+    <input type="text" name="note" placeholder="Optional note to the agent">
+    <button class="ok" name="decision" value="approve">Approve</button>
+    <button class="bad" name="decision" value="deny">Deny</button>
+  </form>
+  {% elif r.note %}<div class="role">Your note: {{ r.note }}</div>{% endif %}
+</div>
+{% else %}<div class="note">No approvals yet.</div>{% endfor %}
+{% endblock %}
