@@ -139,6 +139,15 @@ def lint(path_or_bytes):
         add("error", "schema-mix", "2008/01 report uses the 2010 <ReportSections> wrapper; the server rejects it "
             "('not valid or supported by this version'). Put Body, Width and Page directly under <Report>.")
 
+    # duplicate style properties (e.g. two <VerticalAlign> in one <Style>): the server rejects the whole report
+    dup_styles = Counter()
+    for st in (e for e in root.iter() if _ln(e.tag) == "Style"):
+        for tag, c in Counter(_ln(ch.tag) for ch in st).items():
+            if c > 1:
+                dup_styles[tag] += 1
+    for tag, c in dup_styles.items():
+        add("error", "dup-style", f"<{tag}> appears more than once inside a <Style> ({c} places); keep only one")
+
     # duplicate names (SSRS requires unique names across report items, datasets, etc.)
     named = [e.get("Name") for e in root.iter() if e.get("Name") and _ln(e.tag) in
              {"Textbox", "Tablix", "Chart", "Image", "Rectangle", "Subreport", "Line", "Gauge", "Map", "List",

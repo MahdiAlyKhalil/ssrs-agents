@@ -202,20 +202,27 @@ DESIGN STANDARD: these are LIVE reports for the business, so they must look prof
   structure and footer. Start new reports from templates/AllCompanies_Skeleton.rdl; it is already in the house style.
 - You CAN SEE the report: preview_report(publication_id, params, page, file) renders a page of the TEST copy as a PNG.
   Read the PNG and check:
-  - numbers never wrap;
+  - numbers never wrap or clip (check the totals row);
   - headings don't break mid-word;
-  - columns fit the page (body + margins <= 29.7cm);
+  - columns fit the page (body + margins <= page width; A3 landscape is 42cm);
   - header repeats on page 2;
   - totals are visible;
   - no blank pages.
   Pass `file` to load your fixed workspace RDL into that test copy first.
 - Iterate until the preview is clean, usually 2-3 rounds. Check one big-number company ({@CO_LOCAL}, {@BIG_CURRENCY}) and {@CO_LINKED}.
 - Too many columns: group them under bands (Sales / Cost / Margin / Qty), shorten headings, then drop or toggle
-  secondary columns. Never shrink below 7pt, and never let numbers wrap.
+  secondary columns, or move to A3 landscape. Never shrink body text below 10.5pt, and never let numbers wrap.
 - Keep edits targeted (styles, widths, rows). Don't change dataset SQL unless asked. Run validate_rdl before and after.
 - Report back with: what changed (a short list), and the preview PNG paths you checked.
 """)
 
+V11_DESIGN = [
+    ("  - numbers never wrap;", "  - numbers never wrap or clip (check the totals row);"),
+    ("  - columns fit the page (body + margins <= 29.7cm);",
+     "  - columns fit the page (body + margins <= page width; A3 landscape is 42cm);"),
+    ("secondary columns. Never shrink below 7pt, and never let numbers wrap.",
+     "secondary columns, or move to A3 landscape. Never shrink body text below 10.5pt, and never let numbers wrap."),
+]
 DESIGN_MANAGER = """
 DESIGN POLISH: for "make it look professional" or layout complaints, delegate to the designer with:
 - the workspace file;
@@ -384,5 +391,12 @@ def seed():
             if p != a["system_prompt"]:
                 db.x("update agents set system_prompt=? where id=?", (p, a["id"]))
         db.x("insert or replace into meta values('seed_v10','1')")
-
-
+    # v11: bigger text standard (10.5pt body, A3 for wide reports) in the designer's own instructions
+    if not db.one("select v from meta where k='seed_v11'"):
+        for a in db.q("select * from agents where key='designer'"):
+            p = a["system_prompt"]
+            for old, new in V11_DESIGN:
+                p = p.replace(old, new)
+            if p != a["system_prompt"]:
+                db.x("update agents set system_prompt=? where id=?", (p, a["id"]))
+        db.x("insert or replace into meta values('seed_v11','1')")
