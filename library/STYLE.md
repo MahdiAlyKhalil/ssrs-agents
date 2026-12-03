@@ -2,7 +2,12 @@
 
 Kept from the house look on {@RS_MAIN}: Tahoma, landscape pages, user and run time shown. Text is LARGE (10.5pt body,
 12pt headings): people read these reports on screen and asked for bigger text. Dropped: bright fills (Red,
-YellowGreen, Yellow, Orange) as backgrounds. Reference report: "Sales Year vs Year by Item Category" (TEST 3).
+YellowGreen, Yellow, Orange) as backgrounds.
+
+**REFERENCE REPORT (copy its look):** `examples/REFERENCE - Sales Year vs Year by Item Category.rdl`, with pictures
+`examples/REFERENCE - Sales Year vs Year - page 1.png` / `page 2.png`. Open the PNGs first to see the target.
+**Enforced:** `validate_rdl` checks this standard (codes `style-*`). A NEW report cannot be published until every
+`style-*` issue is fixed. For changes to EXISTING reports they are advice only: don't restyle unless asked.
 
 ## Page
 - Narrow reports (body ≤ 28.9cm): A4 landscape, PageWidth 29.7cm, PageHeight 21cm, margins 0.4cm.
@@ -55,6 +60,36 @@ Why totals are regular weight: bold digits are ~10% wider and get clipped in tig
   5. Split into two tables.
   Never shrink the body font below 10.5pt.
 - Text left-aligned; numbers, % and dates right-aligned; headings aligned like their column.
+
+## Charts (only when the user asks for one)
+Start from the chart kit, never from scratch: `charts/column_year_vs_year.xml`, `charts/line_trend_year_vs_year.xml`,
+`charts/bar_ranked_top10.xml`. Paste the `<Chart>` into the Body ReportItems, replace every `TODO_`, keep the styling.
+They were rendered on the report server; see `examples/REFERENCE - charts - *.png` for how they look.
+- **Pick the form by the question:**
+  - ranking (which categories are biggest) → horizontal bar, top 10;
+  - this year vs last year per category → column, two series;
+  - change over time (months, weeks) → line, two series.
+  - A single headline number is a textbox in the header band, not a chart. No pies, no 3D, no gauges.
+- **Colours:**
+  - Previous year `#9DB3D9` (light) and current year `#2E5C9E` (dark).
+  - A single series uses `#5B8FD0` with `#262626` value labels.
+  - Several categories use, IN THIS ORDER: `#2E75B6`, `#D9702B`, `#2A9D8F`, `#7D55C7`, `#A8860F`. These are checked
+    for colour-blind safety on adjacent series. A 6th or later series goes into "Other".
+  - Red stays reserved for negatives in tables.
+  - Every series gets its colour explicitly; never use a stock palette (BrightPastel etc.).
+- **One value scale per chart.** No secondary axis: two measures of different size → two charts.
+- **Text and labels:**
+  - Tahoma 10.5pt everywhere (axes have Min/MaxFontSize 10.5pt so they don't shrink). Title Tahoma 12pt Bold
+    #1F3864, left.
+  - Gridlines: light (#E5E5E5), value axis only. Axis lines #BFBFBF.
+  - Legend top-right whenever there are 2+ series; none for one series.
+  - Value labels only on the ranked bar (and only there): never a number on every point of a line.
+- **Formats:** same as the table (`#,0,` for thousands, and say so in the chart title or Notes).
+- **Group names:** chart category groups are named `<ChartName>_Category`, and every chart has its own name. Dataset,
+  data region and group names must be unique in a report: the server rejects duplicates (`dup-scope-name`).
+- **Placement:** below the table and Notes (or on its own page), Left 0, width ≤ the usable page width. Two charts
+  side by side: each ≤ half the width minus 0.5cm.
+- `preview_report` the page with the chart and LOOK: labels readable, nothing clipped, sensible order.
 
 ## Formats
 - Money: `#,0;-#,0;0`, or `n0`. Thousands: `#,0,` (the trailing comma divides by 1000), and say "in thousands" in the

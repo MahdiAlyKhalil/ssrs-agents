@@ -123,7 +123,10 @@ TOOLS = [
      "description": "Static validation of an RDL file: XML well-formedness, dataset/datasource references, "
                     "QueryParameter <-> @param mapping, Parameters!/Fields!/ReportItems! references, duplicate names. "
                     "If compare_to (the original) is given, also returns a structural diff and the issues NEWLY "
-                    "introduced by the working copy. Not a render: it cannot check data or layout visually.",
+                    "introduced by the working copy. Also checks the HOUSE STYLE (codes style-*: page header strip, header band, "
+                    "title font, notes below the table, fonts >= 10.5pt, house colours, repeating headings, charts). "
+                    "style-* issues BLOCK publishing a NEW report; for edits to existing reports they are advice. "
+                    "Not a render: use preview_report to look at the layout.",
      "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "compare_to": {"type": "string"}},
                      "required": ["path"]}},
 ]
@@ -299,6 +302,10 @@ def call(name, a):
     if name == "validate_rdl":
         p = _allowed(_norm(a["path"]))
         res = {"issues": rdl.lint(p)}
+        if any(i["code"].startswith("style-") for i in res["issues"]):
+            res["note"] = ("style-* issues block publishing a NEW report (fix them: library/STYLE.md, "
+                           "examples/REFERENCE - Sales Year vs Year by Item Category.rdl). For a change to an "
+                           "existing report they are advice only: don\u0027t restyle unless asked.")
         if a.get("compare_to"):
             res["compare"] = rdl.compare(_allowed(_norm(a["compare_to"])), p)
         return res

@@ -19,6 +19,16 @@
 7. Manager: publish to the test folder with `test_params` ({@CO_LOCAL} and {@CO_LINKED}; current and previous fiscal year).
    The platform runs the report on the server and only hands the link to the human if every run passes.
 
+## Add a chart (designer), only when the human asks for one
+1. Pick the form (STYLE.md > Charts): ranking → `charts/bar_ranked_top10.xml`; year vs year per category →
+   `charts/column_year_vs_year.xml`; trend over months → `charts/line_trend_year_vs_year.xml`.
+2. Read the fragment, paste its `<Chart>` into the Body `<ReportItems>` below the table/Notes, and replace every
+   `TODO_` (dataset, fields, parameters, title, Top). If the dataset lacks a needed field (e.g. month), ask sql_dev to
+   add it. Don't fake it.
+3. Give each chart a unique Name; its group becomes `<Name>_Category`.
+4. `validate_rdl` (0 errors, 0 style-*), then `preview_report` the chart's page and compare it with
+   `examples/REFERENCE - charts - *.png`.
+
 ## Change an existing report (working copy)
 - `rdl_outline` the copy, then `rdl_dataset` or `rdl_find` for the part to change, then `Read` (offset/limit), then `Edit`.
 - Never `Read` the whole file. Never reformat the XML. Run `validate_rdl` with `compare_to` the original.

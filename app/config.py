@@ -1,4 +1,4 @@
-﻿import os
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -31,6 +31,7 @@ WATCH_EVERY = int(os.environ.get("WATCH_EVERY", "600"))         # seconds betwee
 
 # Learning / efficiency
 LIBRARY_SRC = BASE / "library"                                   # source, may contain {@KEY} site tokens
+LIBRARY_LOCAL = BASE / "library_local"                           # git-ignored site files (reference reports)
 LIBRARY = DATA / "library"                                       # rendered copy the agents read (tokens filled)
 CONDENSE_AT = int(os.environ.get("CONDENSE_AT", "60000"))        # chat context tokens before it is condensed
 KNOWLEDGE_CHARS = int(os.environ.get("KNOWLEDGE_CHARS", "9000"))  # max lesson text put into one agent's instructions
@@ -45,5 +46,5 @@ for d in (WORKSPACE, WORKING, BACKUPS, DATA, LIBRARY):
     d.mkdir(parents=True, exist_ok=True)
 if not any(LIBRARY.iterdir()):          # first run; the app re-renders on every start (main.py)
     from .site import render_library
-    render_library(LIBRARY_SRC, LIBRARY)
+    render_library([LIBRARY_SRC, LIBRARY_LOCAL], LIBRARY)
 

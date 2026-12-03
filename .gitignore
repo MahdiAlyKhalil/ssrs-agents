@@ -13,3 +13,5 @@ venv/
 .env
 *.log
 .claude/settings.local.json
+# Site-specific library files (reference reports with real data sources)
+library_local/

@@ -29,11 +29,13 @@ def fill(text: str) -> str:
 _TEXT_EXTS = {".md", ".sql", ".rdl", ".txt", ".json", ".xml"}
 
 
-def render_library(src: Path, dst: Path) -> None:
-    """Copy library/ to the rendered library the agents use, filling {@KEY} tokens in text files."""
+def render_library(src, dst: Path) -> None:
+    """Copy library/ (and the git-ignored library_local/, which holds site-specific files such as reference reports)
+    to the rendered library the agents use, filling {@KEY} tokens in text files. Later sources win on a clash."""
     dst.mkdir(parents=True, exist_ok=True)
+    sources = [Path(s) for s in (src if isinstance(src, (list, tuple)) else [src]) if Path(s).is_dir()]
     wanted = set()
-    for p in src.rglob("*"):
+    for src, p in ((s, p) for s in sources for p in s.rglob("*")):
         if not p.is_file():
             continue
         rel = p.relative_to(src)

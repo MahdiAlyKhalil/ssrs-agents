@@ -99,7 +99,7 @@ def _map_datasources(server, summary):
 
 
 # ---------- 1. publish to the test folder ----------
-def _validate_file(file):
+def _validate_file(file, new_report=False):
     p = Path(os.path.realpath(str(file).replace("/", os.sep)))
     try:
         p.relative_to(Path(os.path.realpath(WORKSPACE)))
@@ -111,9 +111,16 @@ def _validate_file(file):
         summary = rdl.summary(rdl.parse(str(p)))
     except Exception as e:
         raise PublishError(f"RDL cannot be parsed: {e}")
-    errs = [i["msg"] for i in rdl.lint(str(p)) if i["level"] == "error"]
+    issues = rdl.lint(str(p))
+    errs = [i["msg"] for i in issues if i["level"] == "error"]
     if errs:
         raise PublishError("Validator errors, fix before publishing:\n- " + "\n- ".join(errs[:10]))
+    if new_report:   # house style is mandatory for NEW reports (STYLE.md); edits to old reports only warn
+        style = [i["msg"] for i in issues if i["code"].startswith("style-") or i["code"] == "page-overflow"]
+        if style:
+            raise PublishError("House style (library/STYLE.md) not met. New reports must pass it before publishing; "
+                               "start from templates/AllCompanies_Skeleton.rdl or the reference in examples/:\n- " +
+                               "\n- ".join(style[:12]))
     return p, summary
 
 
@@ -122,7 +129,7 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
     tf = cfg["test_folder"]
     if not tf:
         raise PublishError(f"{cfg['label']} has no test folder configured.")
-    p, summary = _validate_file(file)
+    p, summary = _validate_file(file, new_report=not replaces)
     number = None
     if replaces:
         replaces = "/" + replaces.strip().strip("/")
@@ -241,7 +248,7 @@ def update_test(pid, file, test_params=None):
         raise PublishError("Refused: only reports inside the test folder can be updated this way.")
     if ssrs.item_type(p["server"], p["test_path"]) != "Report":
         raise PublishError(f"The test copy {p['test_path']} no longer exists; publish again instead.")
-    f, summary = _validate_file(file)
+    f, summary = _validate_file(file, new_report=not p["replaces"])
     mapping, problems = _map_datasources(p["server"], summary)
     warns = ssrs.set_definition(p["server"], p["test_path"], f.read_bytes())
     if mapping:

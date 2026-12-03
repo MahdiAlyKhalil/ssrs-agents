@@ -223,6 +223,35 @@ V11_DESIGN = [
     ("secondary columns. Never shrink below 7pt, and never let numbers wrap.",
      "secondary columns, or move to A3 landscape. Never shrink body text below 10.5pt, and never let numbers wrap."),
 ]
+HOUSE_LOOK_DESIGNER = """
+HOUSE LOOK: EVERY NEW REPORT MUST LOOK LIKE THE REFERENCE
+- Before you design, open examples/REFERENCE - Sales Year vs Year - page 1.png (list_library gives the path) and
+  copy that look: header strip, header band, title font, two-tone headings, Notes under the table.
+  The RDL is examples/REFERENCE - Sales Year vs Year by Item Category.rdl: copy parts from it with rdl_find + Read.
+- validate_rdl enforces it (style-* codes). The platform REFUSES to publish a new report with any style-* issue, so
+  fix them all before handing back. For changes to an existing report, style-* is advice: don't restyle unasked.
+- Charts only when asked: start from the chart kit (charts/*.xml, see STYLE.md > Charts and RECIPES.md
+  "Add a chart"), never from scratch, then preview the chart page.
+"""
+
+HOUSE_LOOK_TESTER = """
+VISUAL CHECK (new or redesigned reports): you also check the LOOK. Call preview_report for page 1 and the last page
+(one big-number company and one other) and compare with examples/REFERENCE - Sales Year vs Year - page 1.png:
+- header strip and band present;
+- notes under the table;
+- no clipped or wrapped numbers;
+- headings repeat on page 2;
+- charts readable.
+Report each visual problem as an issue with the PNG path.
+"""
+
+HOUSE_LOOK_MANAGER = """
+HOUSE LOOK + CHARTS: new reports must match the reference look (the platform enforces it at publish). When the human
+asks for a graph, ask what question it should answer if that's unclear (ranking, this year vs last, trend over time).
+Then have sql_dev make sure the data has the needed fields (e.g. month for a trend) and the designer add it from the
+chart kit. Mention charts to the human in plain words ("a bar chart of the top 10 categories").
+"""
+
 DESIGN_MANAGER = """
 DESIGN POLISH: for "make it look professional" or layout complaints, delegate to the designer with:
 - the workspace file;
@@ -400,3 +429,16 @@ def seed():
             if p != a["system_prompt"]:
                 db.x("update agents set system_prompt=? where id=?", (p, a["id"]))
         db.x("insert or replace into meta values('seed_v11','1')")
+    # v12: reference report + enforced house look + chart kit (designer), visual check (tester), charts (manager)
+    if not db.one("select v from meta where k='seed_v12'"):
+        for a in db.q("select * from agents"):
+            p = a["system_prompt"]
+            if a["key"] == "designer" and "HOUSE LOOK:" not in p:
+                p += "\n" + HOUSE_LOOK_DESIGNER
+            if a["key"] == "tester" and "VISUAL CHECK" not in p:
+                p += "\n" + HOUSE_LOOK_TESTER
+            if a["can_delegate"] and "HOUSE LOOK + CHARTS" not in p:
+                p += "\n" + HOUSE_LOOK_MANAGER
+            if p != a["system_prompt"]:
+                db.x("update agents set system_prompt=? where id=?", (p, a["id"]))
+        db.x("insert or replace into meta values('seed_v12','1')")

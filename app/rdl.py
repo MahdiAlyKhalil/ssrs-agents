@@ -101,6 +101,123 @@ def summary(parsed, max_sql=4000):
     return p
 
 
+# ---------- house style (library/STYLE.md). Codes start with "style-": warnings, but they BLOCK publishing a NEW report.
+HOUSE_FONTS = {"tahoma", "eras demi itc"}
+MIN_FONT_PT = 10.5
+TABLE_COLOURS = {"#1F3864", "#2F5496", "#E4EAF4", "#262626", "#595959", "#7F7F7F", "#404040", "#D9E1F2", "#F2F5FA",
+                 "#D9D9D9", "#D5DDEA", "#AFC0DC", "#C00000", "#FFFFFF", "WHITE", "TRANSPARENT"}
+CHART_SERIES = ["#2E75B6", "#D9702B", "#2A9D8F", "#7D55C7", "#A8860F"]     # categorical, in this order (CVD-checked)
+CHART_YOY = ["#9DB3D9", "#2E5C9E"]                                         # previous year (light), current year (dark)
+CHART_SINGLE = "#5B8FD0"                                                   # one-series bars (dark labels readable on it)
+CHART_COLOURS = set(CHART_SERIES) | set(CHART_YOY) | {CHART_SINGLE, "#E5E5E5", "#BFBFBF"}  # + gridlines, axis lines
+HOUSE_COLOURS = TABLE_COLOURS | CHART_COLOURS
+_HEX = re.compile(r"#[0-9A-Fa-f]{6}\b")
+
+
+def _house_style(root, datasets, add, _cm):
+    def kids(el, name):
+        return [c for c in el if _ln(c.tag) == name]
+
+    def static_text(el):
+        return " ".join(v.text for v in el.iter() if _ln(v.tag) == "Value" and v.text and not v.text.startswith("="))
+
+    body = next((e for e in root.iter() if _ln(e.tag) == "Body"), None)
+    if body is None:
+        return
+    ri = _child(body, "ReportItems")
+    items = list(ri) if ri is not None else []
+    regions = [i for i in items if _ln(i.tag) in ("Tablix", "Chart", "Table", "Matrix", "List")]
+    first_region_top = min((_cm(_text(r, "Top", "0cm")) or 0 for r in regions), default=None)
+
+    # 1. page header strip: Report / Date / User
+    ph = next((e for e in root.iter() if _ln(e.tag) == "PageHeader"), None)
+    ph_text = " ".join(v.text for v in ph.iter() if _ln(v.tag) == "Value" and v.text) if ph is not None else ""
+    missing = [n for n, ok in (("'Report:' label", "Report:" in ph_text),
+                               ("run date (Globals!ExecutionTime)", "ExecutionTime" in ph_text),
+                               ("user (User!UserID)", "User!UserID" in ph_text)) if not ok]
+    if missing:
+        add("warning", "style-page-header", "Page header strip (every page) is missing: " + ", ".join(missing) +
+            ". See STYLE.md > Structure 1.")
+
+    # 2. header band: two Lines above the first data region + title in Eras Demi ITC
+    if first_region_top is not None:
+        above = [i for i in items if (_cm(_text(i, "Top", "0cm")) or 0) < first_region_top]
+        if sum(1 for i in above if _ln(i.tag) == "Line") < 2:
+            add("warning", "style-header-band", "Header band needs two full-width Lines (2pt navy on top, 1pt navy "
+                "under it) above the table. See STYLE.md > Structure 2.")
+        if not any(_ln(i.tag) == "Textbox" and any((f.text or "").lower() == "eras demi itc"
+                                                   for f in i.iter() if _ln(f.tag) == "FontFamily") for i in above):
+            add("warning", "style-title", "Report title (header band, right) must use Eras Demi ITC 22pt #1F3864.")
+        # 3. notes / definitions must be BELOW the table
+        for i in above:
+            hidden = _child(i, "Visibility")
+            if _ln(i.tag) == "Textbox" and hidden is None and len(static_text(i)) > 90:
+                add("warning", "style-notes-position", f"'{i.get('Name')}' looks like notes/definitions "
+                    f"({len(static_text(i))} chars) above the table. Move it to a Notes box below the table.")
+
+    # 4. fonts: house families, nothing below 10.5pt
+    small, families = Counter(), Counter()
+    for e in root.iter():
+        tag = _ln(e.tag)
+        if tag == "FontSize" and e.text and not e.text.startswith("="):
+            pt = (_cm(e.text) or 0) * 72 / 2.54
+            if pt and pt < MIN_FONT_PT - 0.01:
+                small[e.text] += 1
+        elif tag == "FontFamily" and e.text and not e.text.startswith("=") and e.text.lower() not in HOUSE_FONTS:
+            families[e.text] += 1
+    if small:
+        add("warning", "style-font-size", f"Text below {MIN_FONT_PT}pt: " +
+            ", ".join(f"{k} x{v}" for k, v in small.most_common()) + ". Body 10.5pt, headings 12pt.")
+    if families:
+        add("warning", "style-font", "Fonts outside the house set (Tahoma; Eras Demi ITC for the title): " +
+            ", ".join(f"{k} x{v}" for k, v in families.most_common()))
+
+    # 5. colours: only the house palette (static values and hex literals inside expressions)
+    odd = Counter()
+    for e in root.iter():
+        if _ln(e.tag) in ("Color", "BackgroundColor") and e.text:
+            vals = _HEX.findall(e.text) if e.text.startswith("=") else [e.text.strip()]
+            for v in vals:
+                if v.upper() not in HOUSE_COLOURS:
+                    odd[v] += 1
+    if odd:
+        add("warning", "style-colour", "Colours outside the house palette: " +
+            ", ".join(f"{k} x{v}" for k, v in odd.most_common(8)) + ". See STYLE.md > Type and colour / Charts.")
+
+    # 6. tables: header repeats, no-data message
+    for t in (i for i in items if _ln(i.tag) == "Tablix"):
+        rh = _child(t, "TablixRowHierarchy")
+        members = kids(_child(rh, "TablixMembers"), "TablixMember") if rh is not None and _child(rh, "TablixMembers") is not None else []
+        if members and (_text(members[0], "RepeatOnNewPage") or "").lower() != "true":
+            add("warning", "style-repeat-header", f"Table '{t.get('Name')}': the heading rows must repeat on every page "
+                "(RepeatOnNewPage + KeepWithGroup After + FixedData on the header TablixMembers).")
+        if not _text(t, "NoRowsMessage"):
+            add("warning", "style-no-rows", f"Table '{t.get('Name')}' has no NoRowsMessage.")
+
+    # 7. footer page number
+    pf = next((e for e in root.iter() if _ln(e.tag) == "PageFooter"), None)
+    if pf is None or not any("PageNumber" in (v.text or "") for v in pf.iter() if _ln(v.tag) == "Value"):
+        add("warning", "style-page-number", "Page footer needs 'Page X of Y' on the right.")
+
+    # 8. charts: real dataset, at least one series, one value axis, no stock palette
+    for ch in (e for e in root.iter() if _ln(e.tag) == "Chart"):
+        name = ch.get("Name")
+        ds = _text(ch, "DataSetName")
+        if ds and ds not in datasets:
+            add("error", "chart-dataset", f"Chart '{name}' uses dataset '{ds}', which doesn't exist.")
+        series = [e for e in ch.iter() if _ln(e.tag) == "ChartSeries"]
+        if not series:
+            add("error", "chart-empty", f"Chart '{name}' has no series.")
+        if any(_text(s, "ValueAxisName") == "Secondary" for s in series):
+            add("warning", "style-dual-axis", f"Chart '{name}' puts a series on a secondary value axis. One scale per "
+                "chart: use two charts instead.")
+        pal = _text(ch, "Palette")
+        if pal and pal.lower() != "custom" and not all(
+                any(_ln(c.tag) == "Color" for st in s.iter() if _ln(st.tag) == "Style" for c in st) for s in series):
+            add("warning", "style-chart-colours", f"Chart '{name}' relies on the '{pal}' stock palette. Give every "
+                "series an explicit house colour (STYLE.md > Charts).")
+
+
 def lint(path_or_bytes):
     """Returns list of {level: error|warning, code, msg}."""
     issues = []
@@ -139,6 +256,8 @@ def lint(path_or_bytes):
         add("error", "schema-mix", "2008/01 report uses the 2010 <ReportSections> wrapper; the server rejects it "
             "('not valid or supported by this version'). Put Body, Width and Page directly under <Report>.")
 
+    _house_style(root, datasets, add, _cm)
+
     # duplicate style properties (e.g. two <VerticalAlign> in one <Style>): the server rejects the whole report
     dup_styles = Counter()
     for st in (e for e in root.iter() if _ln(e.tag) == "Style"):
@@ -158,6 +277,14 @@ def lint(path_or_bytes):
     for n, c in Counter(d["name"] for d in p["datasets"]).items():
         if c > 1:
             add("error", "dup-dataset", f"DataSet '{n}' defined {c} times")
+    # datasets, data regions and groupings share ONE namespace on the server ("must be unique within a report")
+    scope_names = Counter([e.get("Name") for e in root.iter() if e.get("Name") and _ln(e.tag) in
+                           {"Group", "Tablix", "Chart", "Gauge", "GaugePanel", "Map", "List", "Matrix", "Table"}] +
+                          [d["name"] for d in p["datasets"]])
+    for n, c in scope_names.items():
+        if c > 1:
+            add("error", "dup-scope-name", f"'{n}' is used {c} times as a dataset / data region / group name; the "
+                "server requires these to be unique (e.g. name chart groups <ChartName>_Category)")
 
     for d in p["datasets"]:
         if d.get("shared_dataset"):

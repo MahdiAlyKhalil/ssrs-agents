@@ -13,7 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import auth, db, index, knowledge, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, usage
 from .config import (SSRS_ROOT, HOST, PORT, MAX_PARALLEL, WATCH_EVERY, REPORT_SERVERS, PUBLISH_SERVER, RETRO_DAYS,
-                     CONDENSE_AT, LIBRARY, LIBRARY_SRC, SQL_SERVERS, SITE)
+                     CONDENSE_AT, LIBRARY, LIBRARY_SRC, LIBRARY_LOCAL, SQL_SERVERS, SITE)
 
 HERE = Path(__file__).parent
 app = FastAPI(title="SSRS Analytics Team", docs_url=None, redoc_url=None, openapi_url=None)
@@ -105,7 +105,7 @@ async def _retro_loop():
 @app.on_event("startup")
 async def _startup():
     db.init()
-    site.render_library(LIBRARY_SRC, LIBRARY)    # library/ with site tokens filled -> data/library
+    site.render_library([LIBRARY_SRC, LIBRARY_LOCAL], LIBRARY)    # library/ with site tokens filled -> data/library
     seed.seed()
     index.init()
     usage.init()
