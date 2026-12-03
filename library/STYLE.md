@@ -14,9 +14,10 @@ YellowGreen, Yellow, Orange) as backgrounds. Reference report: "Sales Year vs Ye
 ## Type and colour (use exactly these)
 | Use | Font | Colour | Background / border |
 |---|---|---|---|
-| Report title | Tahoma 20pt Bold | #1F3864 | none |
-| Parameter line (Company · Location · FY · As of) | Tahoma 12pt | #404040 (labels Bold) | none |
-| Note line (definitions) | Tahoma 10.5pt Italic | #595959 | none |
+| Report title (header band, right) | Eras Demi ITC 22pt | #1F3864 | none |
+| Parameters (header band, left) | Tahoma 12pt; labels regular, values Bold | labels #595959, values #1F3864 | none |
+| Page header strip (Report / Date / User) | Tahoma 10.5pt; values Bold | labels #595959, values #262626 | none |
+| Notes (below the table) | Tahoma 10.5pt Italic, "Notes:" Bold | #595959 | none |
 | Column band (group of columns: Sales, Cost, Margin, Qty) | Tahoma 12pt Bold | White | #1F3864; 2pt White left border between bands |
 | Column heading | Tahoma 10.5pt Bold | **#1F3864** | **#E4EAF4**; bottom border 1.5pt #1F3864; 2pt White left border at each band start |
 | Detail row | Tahoma 10.5pt | #262626 | zebra: `=IIf(RowNumber(Nothing) Mod 2 = 0, "#F2F5FA", "White")`; bottom border 0.5pt #D9D9D9; 1pt #D5DDEA left border at each band start |
@@ -63,17 +64,31 @@ Why totals are regular weight: bold digits are ~10% wider and get clipped in tig
 - Quantities: `#,0`. Dates: `dd/MM/yyyy`.
 
 ## Structure (top to bottom)
-1. Title, then the parameter line, then the note line (toggle link on its right). No empty space under the header.
-2. Table:
+The header copies the house pattern used by the live reports (checked on 5 of the most-used ones: page strip
+"Report / Date", then a band between two lines with parameters left and the title right in Eras Demi ITC),
+improved with navy rules, bigger text and the user name.
+1. Page header strip (every page, PageHeader 0.8cm, PrintOnFirst/LastPage true):
+   - left: "Report:" (grey #595959 10.5pt) + report title (Bold #262626 10.5pt). Write the title as text, not
+     Globals!ReportName (that would show the TEST name);
+   - right: "Date:" + `=Format(Globals!ExecutionTime, "dd/MM/yyyy HH:mm")` and "User:" + `=User!UserID`, same styling.
+2. Header band at the top of the body, between two full-width Lines (top 2pt #1F3864 at 0cm, bottom 1pt #1F3864
+   at 1.9cm):
+   - left: the selected parameters on 1-2 lines, labels grey #595959 12pt ("Company:", "Location:", "From:"...),
+     values Bold #1F3864 12pt;
+   - right: the report title in **Eras Demi ITC 22pt #1F3864**, right-aligned;
+   - a red warning (#C00000 10.5pt Bold) under the title only when the parameters don't make sense.
+3. Optional toggle link right-aligned just under the band, then the table.
+4. Table:
    - The band row and heading row repeat on every page (`<RepeatOnNewPage>true</RepeatOnNewPage>` and
      `<KeepWithGroup>After</KeepWithGroup>` on those TablixMembers) and are frozen (`<FixedData>true</FixedData>`).
    - Sort by the main measure, descending.
    - Total row at the bottom.
-3. "No data for the selected parameters." (NoRowsMessage), centred and italic.
-4. Page footer:
-   - left: `="Run " & Format(Globals!ExecutionTime, "dd/MM/yyyy HH:mm") & " by " & User!UserID`;
-   - right: `="Page " & Globals!PageNumber & " of " & Globals!TotalPages`;
-   - the report name in the middle is optional. Don't show the TEST/publication name.
+5. "No data for the selected parameters." (NoRowsMessage), centred and italic.
+6. **Notes BELOW the table, never in the header**: definitions, units ("amounts in thousands"), data caveats.
+   One textbox under the tablix (CanGrow true): "Notes:" Bold grey + the text Italic #595959 10.5pt. SSRS pushes it
+   down as the table grows, so it appears once, after the totals.
+7. Page footer: right `="Page " & Globals!PageNumber & " of " & Globals!TotalPages` (#7F7F7F 10.5pt). Run time and
+   user are already in the page header strip.
 
 ## Before you say "done" (designer checklist)
 1. `validate_rdl`: 0 errors.

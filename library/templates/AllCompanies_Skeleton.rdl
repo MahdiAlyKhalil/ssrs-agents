@@ -96,17 +96,10 @@ EXEC sp_executesql @sql,
   </DataSets>
   <Body>
     <ReportItems>
-      <Textbox Name="txtTitle"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>TODO Report Title</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>20pt</FontSize><FontWeight>Bold</FontWeight><Color>#1F3864</Color></Style></TextRun></TextRuns></Paragraph></Paragraphs><Top>0in</Top><Left>0in</Left><Height>0.45in</Height><Width>7.5in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
-      <Textbox Name="txtParams"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns>
-        <TextRun><Value>Company: </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#404040</Color><FontWeight>Bold</FontWeight></Style></TextRun>
-        <TextRun><Value>=Parameters!P_Company.Value</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#404040</Color></Style></TextRun>
-        <TextRun><Value xml:space="preserve">     Location: </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#404040</Color><FontWeight>Bold</FontWeight></Style></TextRun>
-        <TextRun><Value>=Parameters!P_Location.Label</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#404040</Color></Style></TextRun>
-        <TextRun><Value xml:space="preserve">     From: </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#404040</Color><FontWeight>Bold</FontWeight></Style></TextRun>
-        <TextRun><Value>=Format(Parameters!P_StartDate.Value, "yyyy-MM-dd")</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#404040</Color></Style></TextRun>
-        <TextRun><Value xml:space="preserve">     To: </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#404040</Color><FontWeight>Bold</FontWeight></Style></TextRun>
-        <TextRun><Value>=Format(Parameters!P_EndDate.Value, "yyyy-MM-dd")</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#404040</Color></Style></TextRun>
-      </TextRuns></Paragraph></Paragraphs><Top>0.5in</Top><Left>0in</Left><Height>0.35in</Height><Width>7.5in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
+      <Line Name="lineBandTop"><Top>0cm</Top><Left>0cm</Left><Height>0cm</Height><Width>19.05cm</Width><Style><Border><Color>#1F3864</Color><Style>Solid</Style><Width>2pt</Width></Border></Style></Line>
+      <Textbox Name="txtParams"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value xml:space="preserve">Company:  </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#595959</Color></Style></TextRun><TextRun><Value>=Parameters!P_Company.Value</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><FontWeight>Bold</FontWeight><Color>#1F3864</Color></Style></TextRun><TextRun><Value xml:space="preserve">      Location:  </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#595959</Color></Style></TextRun><TextRun><Value>=Parameters!P_Location.Label</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><FontWeight>Bold</FontWeight><Color>#1F3864</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph><Paragraph><TextRuns><TextRun><Value xml:space="preserve">From:  </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#595959</Color></Style></TextRun><TextRun><Value>=Format(Parameters!P_StartDate.Value, "dd/MM/yyyy")</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><FontWeight>Bold</FontWeight><Color>#1F3864</Color></Style></TextRun><TextRun><Value xml:space="preserve">      To:  </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><Color>#595959</Color></Style></TextRun><TextRun><Value>=Format(Parameters!P_EndDate.Value, "dd/MM/yyyy")</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>12pt</FontSize><FontWeight>Bold</FontWeight><Color>#1F3864</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Top>0.2cm</Top><Left>0cm</Left><Height>1.5cm</Height><Width>10cm</Width><Style><Border><Style>None</Style></Border><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight></Style></Textbox>
+      <Textbox Name="txtTitle"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>TODO Report Title</Value><Style><FontFamily>Eras Demi ITC</FontFamily><FontSize>22pt</FontSize><Color>#1F3864</Color></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Top>0.15cm</Top><Left>10.05cm</Left><Height>1.1cm</Height><Width>9cm</Width><Style><Border><Style>None</Style></Border><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight></Style></Textbox>
+      <Line Name="lineBandBottom"><Top>1.9cm</Top><Left>0cm</Left><Height>0cm</Height><Width>19.05cm</Width><Style><Border><Color>#1F3864</Color><Style>Solid</Style><Width>1pt</Width></Border></Style></Line>
       <Tablix Name="tblMain">
         <TablixBody>
           <TablixColumns>
@@ -156,25 +149,26 @@ EXEC sp_executesql @sql,
         </TablixRowHierarchy>
         <DataSetName>DataSet_Main</DataSetName>
         <NoRowsMessage>No data for the selected company, location and dates.</NoRowsMessage>
-        <Top>1in</Top>
+        <Top>2.3cm</Top>
         <Left>0in</Left>
         <Height>0.85in</Height>
         <Width>5.3in</Width>
         <Style><Border><Style>None</Style></Border></Style>
       </Tablix>
+      <Textbox Name="txtNotes"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value xml:space="preserve">Notes:  </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><FontWeight>Bold</FontWeight><Color>#595959</Color></Style></TextRun><TextRun><Value>TODO definitions: what each column means, the units (e.g. amounts in thousands).</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><FontStyle>Italic</FontStyle><Color>#595959</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Top>4.8cm</Top><Left>0cm</Left><Height>0.7cm</Height><Width>19.05cm</Width><Style><Border><Style>None</Style></Border><VerticalAlign>Top</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight></Style></Textbox>
     </ReportItems>
-    <Height>1.95in</Height>
+    <Height>5.8cm</Height>
     <Style><BackgroundColor>White</BackgroundColor></Style>
   </Body>
   <Width>7.5in</Width>
   <Page>
     <PageHeader>
-      <Height>0.4in</Height>
+      <Height>0.8cm</Height>
       <PrintOnFirstPage>true</PrintOnFirstPage>
       <PrintOnLastPage>true</PrintOnLastPage>
       <ReportItems>
-        <Textbox Name="txtHdrReport"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>="Report: " &amp; REPLACE(Globals!ReportName,".rdl","")</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><Color>#7F7F7F</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Top>0.04in</Top><Left>0in</Left><Height>0.3in</Height><Width>4.5in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
-        <Textbox Name="txtHdrUser"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>=Parameters!P_Company.Value</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><Color>#7F7F7F</Color></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Top>0.04in</Top><Left>4.5in</Left><Height>0.3in</Height><Width>3in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
+        <Textbox Name="txtHdrReport"><CanGrow>false</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value xml:space="preserve">Report:  </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><Color>#595959</Color></Style></TextRun><TextRun><Value>TODO Report Title</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><FontWeight>Bold</FontWeight><Color>#262626</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Top>0cm</Top><Left>0cm</Left><Height>0.6cm</Height><Width>10cm</Width><Style><Border><Style>None</Style></Border><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight></Style></Textbox>
+        <Textbox Name="txtHdrRun"><CanGrow>false</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value xml:space="preserve">Date:  </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><Color>#595959</Color></Style></TextRun><TextRun><Value>=Format(Globals!ExecutionTime, "dd/MM/yyyy HH:mm")</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><FontWeight>Bold</FontWeight><Color>#262626</Color></Style></TextRun><TextRun><Value xml:space="preserve">      User:  </Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><Color>#595959</Color></Style></TextRun><TextRun><Value>=User!UserID</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><FontWeight>Bold</FontWeight><Color>#262626</Color></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Top>0cm</Top><Left>10.05cm</Left><Height>0.6cm</Height><Width>9cm</Width><Style><Border><Style>None</Style></Border><VerticalAlign>Middle</VerticalAlign><PaddingLeft>2pt</PaddingLeft><PaddingRight>2pt</PaddingRight></Style></Textbox>
       </ReportItems>
       <Style><Border><Style>None</Style></Border></Style>
     </PageHeader>
@@ -183,7 +177,6 @@ EXEC sp_executesql @sql,
       <PrintOnFirstPage>true</PrintOnFirstPage>
       <PrintOnLastPage>true</PrintOnLastPage>
       <ReportItems>
-        <Textbox Name="txtFtrExec"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>="Run " &amp; Format(Globals!ExecutionTime, "dd/MM/yyyy HH:mm") &amp; " by " &amp; User!UserID</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><Color>#7F7F7F</Color></Style></TextRun></TextRuns><Style><TextAlign>Left</TextAlign></Style></Paragraph></Paragraphs><Top>0.04in</Top><Left>0in</Left><Height>0.3in</Height><Width>4.5in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
         <Textbox Name="txtFtrPage"><CanGrow>true</CanGrow><KeepTogether>true</KeepTogether><Paragraphs><Paragraph><TextRuns><TextRun><Value>="Page " &amp; Globals!PageNumber &amp; " of " &amp; Globals!TotalPages</Value><Style><FontFamily>Tahoma</FontFamily><FontSize>10.5pt</FontSize><Color>#7F7F7F</Color></Style></TextRun></TextRuns><Style><TextAlign>Right</TextAlign></Style></Paragraph></Paragraphs><Top>0.04in</Top><Left>4.5in</Left><Height>0.3in</Height><Width>3in</Width><Style><Border><Style>None</Style></Border></Style></Textbox>
       </ReportItems>
       <Style><Border><Style>None</Style></Border></Style>
