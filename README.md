@@ -1,5 +1,7 @@
 ﻿# SSRS Analytics Team
 
+[![tests](https://github.com/MahdiAlyKhalil/ssrs-agents/actions/workflows/tests.yml/badge.svg)](https://github.com/MahdiAlyKhalil/ssrs-agents/actions/workflows/tests.yml)
+
 **A self-hosted team of AI agents that builds, fixes, tests and publishes SQL Server Reporting Services reports, with a human approving every change that reaches production.**
 
 You talk to one manager agent in plain English ("we need a stock ageing report by brand for every company"). It plans the work, hands it to specialist agents, and comes back with a test link. It also asks for your sign-off before anything goes live.
@@ -148,6 +150,7 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `app/seed.py` | Default agents and their instructions |
 | `app/site.py` | Site settings and `{@KEY}` tokens |
 | `library/` | Design standard, recipes, report template, SQL snippets |
+| `tests/` | pytest suite for the safety-critical rules (guard, SQL filter, validator, numbering, publishing); SQL Server, SSRS and the network are mocked |
 
 ## Roles
 

@@ -1,0 +1,231 @@
+"""app/publish.py state machine (report server faked in memory):
+test folder only, never overwrite, validated RDL, house style for new reports, numbers reserved,
+go-live only from 'testing', backup BEFORE replacing a live report."""
+import pytest
+
+from app import config, db, publish
+from app.publish import PublishError
+
+SERVER = config.PUBLISH_SERVER
+TF = config.REPORT_SERVERS[SERVER]["test_folder"]
+FINAL = "/Sales/31xx_Sales_Analysis/All Companies"
+LIVE = FINAL + "/3105_Sales by Brand"
+
+
+@pytest.fixture
+def rdl_file(workspace, template_xml):
+    f = workspace / "Sales Year vs Year by Item Category.rdl"
+    f.write_text(template_xml, encoding="utf-8")
+    return f
+
+
+@pytest.fixture
+def server(fake_ssrs):
+    fake_ssrs.items[FINAL] = "Folder"
+    fake_ssrs.items[LIVE] = "Report"
+    fake_ssrs.defs[LIVE] = b"<Report>live v1</Report>"
+    return fake_ssrs
+
+
+def new_pub(rdl_file, **kw):
+    return publish.publish_test(str(rdl_file), title=kw.pop("title", "Sales Year vs Year by Item Category"),
+                                final_folder=kw.pop("final_folder", FINAL), **kw)
+
+
+# ---------- _in_test: the one gate every write path uses ----------
+@pytest.mark.parametrize("path,ok", [
+    (f"{TF}/3101_Report", True),
+    (f"{TF.upper()}/3101_Report", True),               # SSRS paths are case-insensitive
+    (f"{TF}/Sub/3101_Report", False),                  # only direct children
+    (f"{TF}", False),
+    (f"{TF}x/3101_Report", False),                     # sibling folder sharing the prefix
+    (LIVE, False),
+])
+def test_in_test_folder(path, ok):
+    assert publish._in_test(SERVER, path) is ok
+
+
+def test_server_without_test_folder_never_counts_as_test():
+    other = next(s for s, c in config.REPORT_SERVERS.items() if not c["test_folder"])
+    assert publish._in_test(other, "/anything/x") is False
+
+
+# ---------- publish_test ----------
+def test_new_report_goes_to_test_folder_with_reserved_number(server, rdl_file):
+    r = new_pub(rdl_file)
+    assert r["test_path"] == f"{TF}/3101_Sales Year vs Year by Item Category"
+    assert server.calls[0] == ("create_report", r["test_path"])
+    assert db.one("select status from publications where id=?", (r["publication_id"],))["status"] == "testing"
+    assert db.one("select number from report_numbers where publication_id=?", (r["publication_id"],))["number"] == "3101"
+    assert not any(c[0] in ("set_definition", "move", "delete") for c in server.calls)   # nothing live touched
+
+
+def test_file_outside_workspace_refused(server, tmp_path, template_xml):
+    f = tmp_path / "elsewhere.rdl"
+    f.write_text(template_xml, encoding="utf-8")
+    with pytest.raises(PublishError, match="workspace"):
+        new_pub(f)
+    assert server.calls == []
+
+
+def test_non_rdl_refused(server, workspace):
+    f = workspace / "notes.txt"
+    f.write_text("hi")
+    with pytest.raises(PublishError, match=".rdl"):
+        new_pub(f)
+
+
+def test_validator_errors_block_publish(server, workspace, template_xml):
+    f = workspace / "broken.rdl"
+    f.write_text(template_xml.replace("Fields!Item_No.Value", "Fields!Nope.Value"), encoding="utf-8")
+    with pytest.raises(PublishError, match="Validator errors"):
+        new_pub(f)
+    assert server.calls == []
+
+
+def test_house_style_required_for_new_reports_only(server, workspace, template_xml):
+    f = workspace / "Off Style.rdl"
+    f.write_text(template_xml.replace("Tahoma", "Comic Sans MS"), encoding="utf-8")
+    with pytest.raises(PublishError, match="House style"):
+        new_pub(f)
+    # the same file as a change to an EXISTING report is allowed: style is advice only there
+    r = publish.publish_test(str(f), replaces=LIVE)
+    assert r["test_path"] == f"{TF}/3105_Sales by Brand (TEST {r['publication_id']})"
+
+
+def test_bad_title_refused(server, rdl_file):
+    with pytest.raises(PublishError, match="naming rules"):
+        new_pub(rdl_file, title="Sales_Report_Copy")
+
+
+def test_final_folder_must_exist(server, rdl_file):
+    with pytest.raises(PublishError, match="does not exist"):
+        new_pub(rdl_file, final_folder="/Sales/32xx_Nowhere")
+
+
+def test_never_overwrites_an_existing_test_item(server, rdl_file):
+    server.items[f"{TF}/3101_Sales Year vs Year by Item Category"] = "Report"
+    with pytest.raises(PublishError, match="refusing to overwrite"):
+        new_pub(rdl_file)
+    assert db.one("select status from publications")["status"] == "failed"
+    assert not any(c[0] == "create_report" for c in server.calls)
+
+
+def test_replacement_must_target_a_live_report(server, rdl_file):
+    with pytest.raises(PublishError, match="not an existing live report"):
+        publish.publish_test(str(rdl_file), replaces=FINAL + "/9999_Missing")
+    server.items[f"{TF}/3101_X"] = "Report"
+    with pytest.raises(PublishError, match="not an existing live report"):
+        publish.publish_test(str(rdl_file), replaces=f"{TF}/3101_X")       # a test item is not "live"
+
+
+def test_server_without_test_folder_refuses(server, rdl_file):
+    other = next(s for s, c in config.REPORT_SERVERS.items() if not c["test_folder"])
+    with pytest.raises(PublishError, match="no test folder"):
+        publish.publish_test(str(rdl_file), title="Sales Year vs Year by Item Category", server=other)
+
+
+# ---------- go_live ----------
+def test_go_live_moves_new_report_to_final_folder(server, rdl_file):
+    pid = new_pub(rdl_file)["publication_id"]
+    publish.go_live(pid, by="approver")
+    target = f"{FINAL}/3101_Sales Year vs Year by Item Category"
+    assert ("move", f"{TF}/3101_Sales Year vs Year by Item Category", target) in server.calls
+    row = db.one("select * from publications where id=?", (pid,))
+    assert row["status"] == "live" and row["final_path"] == target and row["moved_by"] == "approver"
+
+
+def test_go_live_backs_up_live_definition_before_replacing(server, rdl_file):
+    pid = publish.publish_test(str(rdl_file), replaces=LIVE)["publication_id"]
+    publish.go_live(pid, by="approver")
+    order = [c for c in server.calls if c[0] in ("get_definition", "set_definition", "delete")]
+    assert order[0] == ("get_definition", LIVE)                  # 1. read live for the backup
+    assert order.index(("set_definition", LIVE)) > 0             # 2. only then replace
+    assert order[-1][0] == "delete" and publish._in_test(SERVER, order[-1][1])   # 3. delete the TEST copy only
+    backup = db.one("select live_backup from publications where id=?", (pid,))["live_backup"]
+    assert open(backup, "rb").read() == b"<Report>live v1</Report>"
+    assert str(config.BACKUPS) in backup
+
+
+@pytest.mark.parametrize("status", ["live", "removed", "failed", "publishing"])
+def test_go_live_only_from_testing(server, rdl_file, status):
+    pid = new_pub(rdl_file)["publication_id"]
+    db.x("update publications set status=? where id=?", (status, pid))
+    with pytest.raises(PublishError, match="not waiting in test"):
+        publish.go_live(pid)
+
+
+def test_go_live_refuses_tampered_test_path(server, rdl_file):
+    pid = new_pub(rdl_file)["publication_id"]
+    db.x("update publications set test_path=? where id=?", (LIVE, pid))
+    with pytest.raises(PublishError, match="not inside the test folder"):
+        publish.go_live(pid)
+    assert not any(c[0] in ("move", "set_definition", "delete") for c in server.calls)
+
+
+def test_go_live_never_overwrites_target(server, rdl_file):
+    pid = new_pub(rdl_file)["publication_id"]
+    server.items[f"{FINAL}/3101_Sales Year vs Year by Item Category"] = "Report"
+    with pytest.raises(PublishError, match="refusing to overwrite"):
+        publish.go_live(pid)
+
+
+def test_go_live_without_final_folder_asks_the_human(server, rdl_file):
+    pid = publish.publish_test(str(rdl_file), title="Sales Year vs Year by Item Category")["publication_id"]
+    with pytest.raises(PublishError, match="No final folder"):
+        publish.go_live(pid)
+
+
+def test_go_live_to_other_range_gets_a_fresh_number(server, rdl_file):
+    other = "/Sales/32xx_Margins/All Companies"
+    server.items[other] = "Folder"
+    pid = new_pub(rdl_file)["publication_id"]
+    publish.go_live(pid, final_folder=other)
+    assert db.one("select number from publications where id=?", (pid,))["number"] == "3201"
+    assert {r["number"] for r in db.q("select number from report_numbers")} == {"3101", "3201"}   # 3101 stays retired
+
+
+# ---------- update_test / remove_test / smoke ----------
+def test_update_test_only_touches_the_test_copy(server, rdl_file):
+    r = new_pub(rdl_file)
+    publish.update_test(r["publication_id"], str(rdl_file))
+    assert ("set_definition", r["test_path"]) in server.calls
+    assert ("set_definition", LIVE) not in server.calls
+
+
+def test_update_test_refuses_live_publication(server, rdl_file):
+    pid = new_pub(rdl_file)["publication_id"]
+    publish.go_live(pid)
+    with pytest.raises(PublishError, match="no test copy"):
+        publish.update_test(pid, str(rdl_file))
+
+
+def test_update_test_refuses_tampered_path(server, rdl_file):
+    pid = new_pub(rdl_file)["publication_id"]
+    db.x("update publications set test_path=? where id=?", (LIVE, pid))
+    with pytest.raises(PublishError, match="only reports inside the test folder"):
+        publish.update_test(pid, str(rdl_file))
+
+
+def test_remove_test_deletes_only_test_items(server, rdl_file):
+    r = new_pub(rdl_file)
+    publish.remove_test(r["publication_id"], by="approver")
+    assert server.calls[-1] == ("delete", r["test_path"])
+    assert db.one("select status from publications")["status"] == "removed"
+
+
+def test_remove_test_refuses_tampered_path(server, rdl_file):
+    pid = new_pub(rdl_file)["publication_id"]
+    db.x("update publications set test_path=? where id=?", (LIVE, pid))
+    with pytest.raises(PublishError, match="not inside the test folder"):
+        publish.remove_test(pid)
+    assert LIVE in server.items
+
+
+def test_smoke_runs_only_against_test_folder(server, rdl_file):
+    r = new_pub(rdl_file)
+    res = publish.smoke(r["publication_id"], [{"P_Company": "NORTH"}, {"P_Company": "WEST"}])
+    assert [x["ok"] for x in res] == [True, True]
+    db.x("update publications set test_path=? where id=?", (LIVE, r["publication_id"]))
+    with pytest.raises(PublishError):
+        publish.smoke(r["publication_id"])

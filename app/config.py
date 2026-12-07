@@ -4,10 +4,11 @@ import sys
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
-WORKSPACE = BASE / "workspace"          # the ONLY place agents may write
+RUNTIME = Path(os.environ.get("SSRS_AGENTS_RUNTIME") or BASE)   # where data/ and workspace/ live (tests: a temp dir)
+WORKSPACE = RUNTIME / "workspace"       # the ONLY place agents may write
 WORKING = WORKSPACE / "working"         # working copies of reports
 BACKUPS = WORKSPACE / "backups"         # originals backed up before promotion (agents can't write here)
-DATA = BASE / "data"
+DATA = RUNTIME / "data"
 DB_PATH = DATA / "app.db"
 
 from .site import S as SITE  # noqa: E402  (settings.json: servers, share, companies)

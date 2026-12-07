@@ -20,14 +20,16 @@ LOGIN = SITE.get("sql_login", "report_reader")
 QUERY_TIMEOUT = 60
 MAX_ROWS_CAP = 1000
 
-_STR = re.compile(r"N?'(?:[^']|'')*'")
-_COMMENT = re.compile(r"--[^\n]*|/\*.*?\*/", re.S)
-_BRACKET = re.compile(r"\[[^\]]*\]")
+# One left-to-right pass, like SQL Server's own lexer: whichever of string / quoted name / comment STARTS first wins,
+# so '--' inside a string can't hide code, and 'drop' inside [brackets] or a comment can't trigger a false refusal.
+# Unclosed strings/comments don't match and stay visible to the keyword check (fails safe).
+_LEX = re.compile(r"(?P<str>N?'(?:[^']|'')*')|(?P<name>\[[^\]]*\]|\"(?:[^\"]|\"\")*\")|(?P<comment>--[^\n]*|/\*.*?\*/)",
+                  re.S)
 FORBIDDEN = re.compile(
     r"\b(insert|update|delete|merge|drop|alter|create|truncate|exec|execute|grant|revoke|deny|backup|restore|dbcc|"
     r"shutdown|kill|openrowset|opendatasource|openquery|openxml|bulk|reconfigure|waitfor|use|sp_\w+|xp_\w+|"
     r"begin\s+tran\w*|commit|rollback|save\s+tran\w*|setuser|revert)\b", re.I)
-INTO = re.compile(r"\binto\s+(?!#)", re.I)    # SELECT ... INTO #temp is allowed (tempdb), INTO real table is not
+INTO = re.compile(r"\binto\b(?!\s*#)", re.I)  # SELECT ... INTO #temp is allowed (tempdb), INTO real table is not
 
 
 class SqlError(Exception):
@@ -35,9 +37,7 @@ class SqlError(Exception):
 
 
 def check_sql(sql):
-    s = _COMMENT.sub(" ", sql)
-    s = _STR.sub("''", s)
-    s = _BRACKET.sub("[x]", s)       # [Sales Header] can't trigger keywords
+    s = _LEX.sub(lambda m: "''" if m.group("str") else "[x]" if m.group("name") else " ", sql)
     m = FORBIDDEN.search(s)
     if m:
         raise SqlError(f"Refused: '{m.group(0)}' is not allowed. Only read-only SELECT queries "

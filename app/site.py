@@ -4,15 +4,17 @@ settings.json (git-ignored) holds the real values; settings.example.json (commit
 Text in the code and in library/ can contain {@KEY} tokens, filled from settings["terms"].
 """
 import json
+import os
 import re
 import shutil
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
-SETTINGS = BASE / "settings.json"
+# SSRS_AGENTS_SETTINGS points at another settings file (the test suite uses settings.example.json)
+SETTINGS = Path(os.environ.get("SSRS_AGENTS_SETTINGS") or BASE / "settings.json")
 EXAMPLE = BASE / "settings.example.json"
 
-if not SETTINGS.exists():
+if not SETTINGS.exists() and not os.environ.get("SSRS_AGENTS_SETTINGS"):
     shutil.copyfile(EXAMPLE, SETTINGS)
 S = json.loads(SETTINGS.read_text(encoding="utf-8"))
 TERMS = S.get("terms", {})
