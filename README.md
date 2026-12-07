@@ -6,6 +6,32 @@ You talk to one manager agent in plain English ("we need a stock ageing report b
 
 It runs entirely on a Claude subscription through the headless Claude Code CLI (`claude -p`), with no API billing. Everything sits on one Windows server: FastAPI, HTMX and SQLite, no build step and no external services.
 
+| Chat with the manager agent | Approvals inbox |
+|---|---|
+| ![Chat with Marcus, the manager agent](docs/screenshot-chat.png) | ![Approvals inbox](docs/screenshot-approvals.png) |
+
+<sub>Screenshots from a demo instance with fictional data (`settings.example.json`).</sub>
+
+## How it works
+
+```mermaid
+flowchart LR
+    H["Human (browser)"] -->|chat| UI["FastAPI + HTMX app"]
+    UI --> O["Orchestrator"]
+    O -->|"claude -p, one run per task"| A["Agents: Marcus, Skye, Quinn, Dana, Tess, Nora"]
+    A -->|MCP tools| T["mcp_tools.py"]
+    A -.->|"PreToolUse hook"| G["guard.py: writes only to the workspace"]
+    T --> SQL[("SQL Server, SELECT-only gateway")]
+    T --> IDX[("RDL share + FTS5 index")]
+    T --> RS["SSRS test folder: publish, smoke render, preview"]
+    A -->|"request go-live / promotion"| AP["Approvals inbox"]
+    H -->|approve| AP
+    AP --> P["publish.py state machine"]
+    P -->|"backup, then move or replace"| LIVE["Live report"]
+```
+
+Agents never touch production directly: they work in a workspace and on test copies, and only a human approval lets `publish.py` change a live report.
+
 ---
 
 ## The team
