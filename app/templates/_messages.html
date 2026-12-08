@@ -1,5 +1,5 @@
-{% for m in msgs %}<div class="m {{ m.role }}">{{ m.content }}{% if m.role in ('user','assistant') %}<span class="t">{% if m.user %}{{ m.user }} · {% endif %}{{ m.ts|clock }}{% if m.task_id %} · task #{{ m.task_id }}{% endif %}</span>{% endif %}</div>
-{% else %}<div class="m system">No messages yet. Say hello 👋</div>{% endfor %}
-{% if held %}<div class="m system">⏸ Next step waiting: {% for h in held %}{{ h.title }}{% if not loop.last %}; {% endif %}{% endfor %}
+{% for m in msgs %}<div class="m {{ m.role }}{{ ' md' if m.role in ('assistant','system') }}">{% if m.role in ('assistant','system') %}{{ m.content|md }}{% else %}{{ m.content }}{% endif %}{% if m.role in ('user','assistant') %}<span class="t">{% if m.user %}{{ m.user }} · {% endif %}{{ m.ts|clock }}{% if m.task_id %} · task #{{ m.task_id }}{% endif %}</span>{% endif %}</div>
+{% else %}<div class="empty">{% if plain %}No messages yet. Ask for a report in plain words, e.g. <i>"We need sales by brand for every company, this year vs last."</i>{% else %}No messages yet. Tasks from the manager show up here, and you can also ask this agent something directly.{% endif %}</div>{% endfor %}
+{% if held %}<div class="m system held">⏸ Next step waiting: {% for h in held %}{{ h.title }}{% if not loop.last %}; {% endif %}{% endfor %}
 <button hx-post="/agents/{{ aid }}/continue" hx-target="#msgs" hx-swap="innerHTML">▶ Continue</button></div>{% endif %}
-{% if st.status != 'idle' %}<div class="typing">● {% if plain %}working on it…{% else %}{{ st.status }}{% if st.activity %} — {{ st.activity }}{% endif %}{% endif %}</div>{% endif %}
+{% if st.status != 'idle' %}<div class="typing"><span class="dots"><i></i><i></i><i></i></span> {% if plain %}working on it…{% else %}{{ st.status }}{% if st.activity %} — {{ st.activity }}{% endif %}{% endif %}</div>{% endif %}

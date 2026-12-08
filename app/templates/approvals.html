@@ -42,7 +42,7 @@
 <div class="card" style="margin-bottom:12px">
   <div style="display:flex;justify-content:space-between;gap:10px"><h3>#{{ r.id }} {{ r.title }}</h3><span class="pill {{ r.status }}">{{ r.status }}</span></div>
   <div class="role">{{ r.emoji }} {{ r.aname }} · {{ r.created|ago }} · {{ r.kind }}</div>
-  <p style="white-space:pre-wrap">{{ r.summary }}</p>
+  <div class="md" style="margin:8px 0">{{ r.summary|md }}</div>
   {% if r.copy_id %}
     <div class="role">Original: {{ r.original }}<br>Working copy: {{ r.working }} ({{ r.cstatus }})</div>
     {% if r.status=='pending' %}<div hx-get="/copies/{{ r.copy_id }}/check" hx-trigger="load" hx-swap="innerHTML" class="role">validating…</div>{% endif %}

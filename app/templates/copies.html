@@ -3,7 +3,7 @@
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
 <div class="role" style="margin-bottom:8px">Tip: find a report in the <a href="/library">Report library</a> and press “Copy”.</div>
 <form method="post" action="/copies/new" style="display:flex;gap:8px;max-width:900px;margin-bottom:16px">
-  <input type="text" name="original" placeholder="Full path of an existing report, e.g. {{ ssrs }}\Reports_Analysis_ADM\Sales.rdl" required>
+  <input type="text" name="original" placeholder="Full path of an existing report, e.g. {{ ssrs }}\Reports_Analysis_CO1\Sales.rdl" required>
   <button>Make copy</button></form>
 <div class="card"><table><tr><th>#</th><th>Original</th><th>Working copy</th><th>Status</th><th>Created</th></tr>
 {% for r in rows %}<tr><td>{{ r.id }}</td><td style="word-break:break-all">{{ r.original }}</td><td style="word-break:break-all">{{ r.working }}{% if r.backup %}<div class="role">backup: {{ r.backup }}</div>{% endif %}</td>

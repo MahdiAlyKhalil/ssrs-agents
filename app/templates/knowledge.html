@@ -20,9 +20,10 @@
       {% if r.decided_by %} · {{ r.status }} by {{ r.decided_by }}{% endif %}</div>
     <span class="pill {{ 'pending' if r.status=='proposed' else ('approved' if r.status=='active' else 'denied') }}">{{ r.status }}</span>
   </div>
+  <div class="md" style="margin:8px 0 0">{{ r.text|md }}</div>
   {% if can('approver') and r.status in ('proposed','active') %}
-  <form method="post" action="/knowledge/{{ r.id }}/{{ 'decide' if r.status=='proposed' else 'status' }}" style="margin-top:8px">
-    <textarea name="text" rows="2" style="min-height:54px">{{ r.text }}</textarea>
+  <form method="post" action="/knowledge/{{ r.id }}/{{ 'decide' if r.status=='proposed' else 'status' }}" style="margin-top:6px">
+    <details class="edit"><summary>✏️ Edit text</summary><textarea name="text" class="grow">{{ r.text }}</textarea></details>
     <div style="display:flex;gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap">
       <input type="text" name="agents" value="{{ r.agents }}" title="* = everyone, or agent keys: {{ keys|join(', ') }}" style="max-width:260px">
       {% if r.status=='proposed' %}
@@ -36,7 +37,6 @@
     </div>
   </form>
   {% else %}
-  <p style="white-space:pre-wrap;margin:6px 0 0">{{ r.text }}</p>
   {% if r.note %}<div class="role">Note: {{ r.note }}</div>{% endif %}
   {% if can('approver') and r.status in ('rejected','retired') %}
   <form method="post" action="/knowledge/{{ r.id }}/status"><button class="ghost" name="status" value="active">Re-activate</button></form>{% endif %}
@@ -69,7 +69,7 @@
   <div class="role">Tested templates and snippets the agents start from instead of reading old reports
     (folder <code>library\</code>; agents can read but not change it).</div>
   <table style="margin-top:6px"><tr><th>File</th><th>What it is</th><th>Size</th></tr>
-  {% for f in lib %}<tr><td><code>{{ f.name }}</code></td><td>{{ f.about }}</td><td>{{ (f.bytes/1024)|round(1) }} KB</td></tr>
+  {% for f in lib %}<tr><td><code>{{ f.name }}</code></td><td>{{ f.about }}</td><td style="white-space:nowrap;text-align:right">{{ (f.bytes/1024)|round(1) }} KB</td></tr>
   {% else %}<tr><td colspan="3" class="role">Empty.</td></tr>{% endfor %}</table>
 </div>
 {% endblock %}

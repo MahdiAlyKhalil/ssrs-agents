@@ -118,17 +118,33 @@ def search(query, limit=10):
     return [r for _, r in scored[:limit]]
 
 
+_BINARY = {".png": "Image", ".jpg": "Image", ".jpeg": "Image", ".gif": "Image", ".pdf": "PDF", ".xlsx": "Workbook"}
+
+
+def _about(p):
+    """A one-line description of a library file for the UI (never binary bytes or raw markup)."""
+    kind = _BINARY.get(p.suffix.lower())
+    if kind:
+        return f"{kind}: {p.stem.split(' - ', 1)[-1]}" if " - " in p.stem else kind
+    try:
+        head = p.read_text(encoding="utf-8-sig", errors="replace")[:1200]
+    except Exception:
+        return ""
+    m = re.search(r"(?:PURPOSE|Purpose):\s*(.+)", head)
+    if m:
+        return re.sub(r"\s*-->\s*$", "", m.group(1)).strip()[:200]
+    for line in head.splitlines():
+        line = re.sub(r"^\s*(<!--|--|#+|//|/\*)\s*|\s*(-->|\*/)\s*$", "", line).strip()
+        if line and not line.startswith(("<?xml", "<")):
+            return line[:200]
+    return {".rdl": "Report definition (RDL)", ".sql": "SQL"}.get(p.suffix.lower(), "")
+
+
 def library_files():
     out = []
     for p in sorted(LIBRARY.rglob("*")):
         if p.is_file():
-            desc = ""
-            try:
-                head = p.read_text(encoding="utf-8-sig", errors="replace")[:600]
-                m = re.search(r"(?:PURPOSE|Purpose):\s*(.+)", head)
-                desc = m.group(1).strip() if m else head.strip().splitlines()[0][:160]
-            except Exception:
-                pass
+            desc = _about(p)
             out.append({"path": str(p), "name": p.relative_to(LIBRARY).as_posix(), "bytes": p.stat().st_size,
                         "about": desc})
     return out

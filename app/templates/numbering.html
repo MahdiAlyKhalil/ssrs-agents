@@ -32,7 +32,7 @@
   <tr><th>Number</th><th>Different titles using it</th><th>Where</th></tr>
   {% for c in a.conflicts[:300] %}<tr><td><b>{{ c.number }}</b></td><td>{% for t in c.titles %}<div>{{ t }}</div>{% endfor %}</td>
     <td class="role" style="font-size:12px;word-break:break-all">{% for i in c.where[:6] %}<div>{{ i.server[-3:] }} {{ i.path }}</div>{% endfor %}{% if c.where|length > 6 %}<div>+{{ c.where|length - 6 }} more</div>{% endif %}</td></tr>
-  {% else %}<tr><td class="role">None 🎉</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="3" class="role">None 🎉</td></tr>{% endfor %}
 {% elif show=='range' %}
   <tr><th>Report</th><th>Number</th><th>Folder range</th></tr>
   {% for r in a.out_of_range[:500] %}<tr><td style="word-break:break-all">{{ r.server[-3:] }} {{ r.path }}</td><td>{{ r.number }}</td><td>{{ r.range }}</td></tr>{% endfor %}
@@ -45,8 +45,8 @@
 {% else %}
   <tr><th>Number</th><th>Name</th><th>Folder</th><th>Issued</th></tr>
   {% for r in reserved %}<tr><td><b>{{ r.number }}</b></td><td>{{ r.name }}</td><td class="role">{{ r.folder }}</td><td class="role">{{ r.reserved|clock }}</td></tr>
-  {% else %}<tr><td class="role">None yet.</td></tr>{% endfor %}
+  {% else %}<tr><td colspan="4" class="role">None yet.</td></tr>{% endfor %}
 {% endif %}
 </table></div>
-<div class="role" style="margin-top:8px">Company variants of one report (2164_X_FDS, 2164_X_ADM) share a number by design and are not counted as conflicts.</div>
+<div class="role" style="margin-top:8px">Company variants of one report (e.g. 2164_X_CO1, 2164_X_CO2) share a number by design and are not counted as conflicts.</div>
 {% endblock %}

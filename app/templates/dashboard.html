@@ -3,14 +3,14 @@
 <div class="sub">Talk to <b>Marcus</b> (manager); he assigns work to the rest. Runs on your Claude subscription — no API billing.</div>
 <div class="grid" style="margin-bottom:18px">
   <div class="card"><div class="role">Tokens today (in+cache write / out)</div><div class="big">{{ usage.inp|k }} / {{ usage.outp|k }}</div><div class="role">{{ usage.runs }} runs · {{ usage.cr|k }} cache-read</div></div>
-  <div class="card"><div class="role">Waiting for you</div><div class="big">{{ approvals|length }}</div><a href="/approvals">Open approvals →</a></div>
+  <a class="card" href="/approvals" style="color:inherit"><div class="role">Waiting for you</div><div class="big">{{ pending }}</div><div class="role">{{ approvals|length }} approval{{ 's' if approvals|length != 1 }}{% if pending > approvals|length %} · {{ pending - approvals|length }} question{{ 's' if pending - approvals|length != 1 }}{% endif %} · <span style="color:var(--acc)">open →</span></div></a>
   <a class="card" href="/library" style="color:inherit"><div class="role">Report library</div><div class="big">{{ istats.files or 0 }}</div><div class="role">{% if ix.running %}indexing… {{ ix.done }}/{{ ix.todo }}{% else %}{{ istats.uniq or 0 }} unique · {{ istats.broken or 0 }} unreadable{% endif %}</div></a>
-  <div class="card"><div class="role">SSRS root</div><div style="word-break:break-all;font-size:12px">{{ ssrs }}</div><div class="role">read-only · max {{ slots }} agents in parallel</div></div>
+  <div class="card"><div class="role">Report share</div><div class="path" title="{{ ssrs }}">{{ ssrs }}</div><div class="role">read-only · max {{ slots }} agents in parallel</div></div>
 </div>
 <div class="grid" id="team" hx-get="/" hx-select="#team>*" hx-trigger="every 4s" hx-swap="innerHTML">
 {% for a in agents %}
   <a href="/agents/{{ a.id }}" class="card {{ 'mgr' if a.can_delegate }}" style="color:inherit">
-    <div style="display:flex;justify-content:space-between"><span style="font-size:26px">{{ a.emoji }}</span><span class="pill {{ a.st.status }}">{{ a.st.status }}</span></div>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start"><span style="font-size:26px">{{ a.emoji }}</span><span class="pill {{ a.st.status }}">{{ a.st.status }}</span></div>
     <h3>{{ a.name }}</h3><div class="role">{{ a.title }} · {{ a.model }}</div>
     <div class="role" style="margin-top:6px;min-height:18px">{{ a.st.activity }}</div>
   </a>

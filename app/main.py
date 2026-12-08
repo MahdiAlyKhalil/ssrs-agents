@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, db, decisions, index, knowledge, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, usage
+from . import auth, db, decisions, index, knowledge, markdown, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, usage
 from .config import (SSRS_ROOT, HOST, PORT, MAX_PARALLEL, WATCH_EVERY, REPORT_SERVERS, PUBLISH_SERVER, RETRO_DAYS,
                      CONDENSE_AT, LIBRARY, LIBRARY_SRC, LIBRARY_LOCAL, SQL_SERVERS, SITE)
 
@@ -44,6 +44,7 @@ tpl.env.filters["clock"] = lambda ts: time.strftime("%d %b %H:%M", time.localtim
 tpl.env.filters["k"] = lambda n: f"{(n or 0) / 1000:.1f}k" if (n or 0) >= 1000 else str(n or 0)
 tpl.env.filters["fromjson"] = lambda s: json.loads(s or "[]")
 tpl.env.filters["q"] = lambda s: quote(s or "", safe="")
+tpl.env.filters["md"] = markdown.render          # agent text: **bold**, lists, tables... (escaped first, safe)
 
 
 def fmt_ms(ms):

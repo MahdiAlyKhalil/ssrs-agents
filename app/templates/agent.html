@@ -14,7 +14,7 @@
     <div class="card">
       <div class="kv"><span>Status</span><b id="stat">{{ st.status }}</b></div>
       <div class="kv"><span>Model</span><b>{{ agent.model }}</b></div>
-      <div class="kv"><span>Tools</span><b>{{ agent.tools or 'none' }}</b></div>
+      <div class="kv"><span>Tools</span><b>{{ (agent.tools or 'none')|replace(',', ', ') }}</b></div>
       <div class="kv"><span>Delegates</span><b>{{ 'yes' if agent.can_delegate else 'no' }}</b></div>
       <div class="kv"><span>Tokens today in/out</span><b>{{ usage.inp|k }}/{{ usage.outp|k }}</b></div>
       <div class="kv"><span>Runs today</span><b>{{ usage.runs }}</b></div>
@@ -26,9 +26,10 @@
       <input type="hidden" name="back" value="/agents/{{ agent.id }}">
       <label for="mode"><b>How much should {{ agent.name }} decide alone?</b></label>
       <select id="mode" name="mode" onchange="this.form.submit()" style="width:100%;margin-top:6px">
-        {% for k, m in modes.items() %}<option value="{{ k }}" {{ 'selected' if k == my_mode }}>{{ m.label }}: {{ m.about }}</option>{% endfor %}
+        {% for k, m in modes.items() %}<option value="{{ k }}" {{ 'selected' if k == my_mode }}>{{ m.label }}</option>{% endfor %}
       </select>
-      <div class="role" style="font-size:12px;margin-top:6px">Your own setting. It applies to the work after your messages. High-risk questions are always asked, and nothing goes live without your approval.</div>
+      <div style="font-size:12.5px;margin-top:6px">{{ modes[my_mode].about }}</div>
+      <div class="role" style="font-size:12px;margin-top:4px">Your own setting, for work you ask for. High-risk questions are always asked, and nothing goes live without approval.</div>
     </form>{% endif %}
     {% if can('admin') %}<a class="btn ghost" href="/agents/{{ agent.id }}/edit">✏️ Edit agent</a>{% endif %}
     {% if can('member') %}<button class="ghost" hx-post="/agents/{{ agent.id }}/stop" hx-swap="none">⏹ Stop current run</button>
