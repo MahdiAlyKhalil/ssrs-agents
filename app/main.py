@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, db, index, knowledge, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, usage
+from . import auth, db, decisions, index, knowledge, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, usage
 from .config import (SSRS_ROOT, HOST, PORT, MAX_PARALLEL, WATCH_EVERY, REPORT_SERVERS, PUBLISH_SERVER, RETRO_DAYS,
                      CONDENSE_AT, LIBRARY, LIBRARY_SRC, LIBRARY_LOCAL, SQL_SERVERS, SITE)
 
@@ -123,7 +123,8 @@ def ctx(request, **kw):
     kw["agents"] = db.q("select * from agents where enabled=1 order by can_delegate desc, id")
     for a in kw["agents"]:
         a["st"] = runner.state(a["id"])
-    kw["pending"] = db.one("select count(*) n from approvals where status='pending'")["n"]
+    kw["pending"] = (db.one("select count(*) n from approvals where status='pending'")["n"]
+                     + db.one("select count(*) n from decisions where kind='question' and status='open'")["n"])
     kw["proposed_lessons"] = db.one("select count(*) n from lessons where status='proposed'")["n"]
     kw["path"] = request.url.path
     kw["user"] = u
@@ -266,7 +267,9 @@ def chat(request: Request, aid: int):
 # (Everything stays in the DB; full detail is on the Tasks page.)
 _PLUMBING = ("➡ Task", "✅ Batch finished", "📄 Copy #", "Control block ignored", "Delegation skipped",
              "Delegation to ", "🔁 Weekly retro", "Only delegating", "Only the manager", "Approval not raised",
-             "Approval ignored", "prompt_change", "Lesson not added", "Promotion request passed", "🔧 Publication")
+             "Approval ignored", "prompt_change", "Lesson not added", "Promotion request passed", "🔧 Publication",
+             "📝 ", "Assumption not recorded", "Question not ", "Question passed", "❓ Question", "✔ Question",
+             "✔ Assumption", "Decision not recorded", "Only the manager records", "↪ ")
 
 
 def _plain(rows):
@@ -341,7 +344,7 @@ def edit_form(request: Request, aid: int):
 @app.get("/new-agent", response_class=HTMLResponse)
 def new_form(request: Request):
     blank = dict(id=0, key="", name="", title="", emoji="🤖", model="sonnet", tools="Read,Glob,Grep,ReportIndex",
-                 can_delegate=0, system_prompt=seed.COMMON + "\n" + seed.LEARNING_TEXT, enabled=1)
+                 can_delegate=0, system_prompt=seed.COMMON + "\n" + seed.LEARNING_TEXT + seed.AUTONOMY_TEAM, enabled=1)
     return render(request, "agent_edit.html", a=blank, models=MODELS, all_tools=ALL_TOOLS, new=True)
 
 
@@ -433,7 +436,50 @@ def approvals(request: Request):
     rows = db.q("""select ap.*, a.name aname, a.emoji, rc.original, rc.working, rc.status cstatus
                    from approvals ap join agents a on a.id=ap.agent_id
                    left join report_copies rc on rc.id=ap.copy_id order by (ap.status='pending') desc, ap.id desc limit 100""")
-    return render(request, "approvals.html", rows=rows)
+    open_ = db.q("""select d.*, a.name aname, a.emoji from decisions d left join agents a on a.id=d.agent_id
+                    where d.status='open' order by d.kind desc, d.id""")
+    for d in open_:
+        d["opts"] = json.loads(d["options"]) if d["options"] else []
+    return render(request, "approvals.html", rows=rows, questions=[d for d in open_ if d["kind"] == "question"],
+                  assumptions=[d for d in open_ if d["kind"] == "assumption"])
+
+
+def _tell_manager(text, wake):
+    mid = orchestrator._manager_id()
+    if not mid:
+        return
+    if wake:   # the answer unblocks work: the manager picks it up now
+        db.add_message(mid, "system", text)
+        orchestrator.spawn(orchestrator.dispatch(mid, text, 0))
+    else:      # no rush: handed over at the start of its next turn
+        db.note(mid, text)
+
+
+@app.post("/approvals/questions/{did}/answer")
+async def question_answer(request: Request, did: int, answer: str = Form(...)):
+    r = db.one("select * from decisions where id=? and kind='question' and status='open'", (did,))
+    if r and answer.strip():
+        decisions.answer(did, answer, uname(request), "answered on the Approvals page")
+        _tell_manager(f"✅ {uname(request)} answered question #{did} ({r['text']}): {answer.strip()}. "
+                      f"Carry on with it; anything built on your recommended option may need adjusting.", wake=True)
+    return RedirectResponse("/approvals", status_code=303)
+
+
+@app.post("/approvals/assumptions/{did}/decide")
+async def assumption_decide(request: Request, did: int, decision: str = Form(...), note: str = Form("")):
+    r = db.one("select * from decisions where id=? and kind='assumption' and status='open'", (did,))
+    if not r:
+        return RedirectResponse("/approvals", status_code=303)
+    by = uname(request)
+    if decision == "reject":
+        decisions.reject(did, by, note)
+        _tell_manager(f"❌ {by} rejected assumption #{did} ({r['text']}){': ' + note if note else ''}. "
+                      f"Rework what depends on it.", wake=True)
+    else:
+        d = decisions.confirm(did, by, note, as_rule=(decision == "rule"))
+        _tell_manager(f"👍 {by} confirmed assumption #{did} ({r['text']})"
+                      + (f" and made it team rule #{d['lesson_id']}" if d and d["lesson_id"] else "") + ".", wake=False)
+    return RedirectResponse("/approvals", status_code=303)
 
 
 @app.get("/approvals/{apid}/diff", response_class=PlainTextResponse)
@@ -538,9 +584,10 @@ def knowledge_page(request: Request, show: str = "", msg: str = "", error: str =
 
 
 @app.post("/knowledge/new")
-def knowledge_new(request: Request, text: str = Form(...), agents: str = Form("*"), tags: str = Form("")):
+def knowledge_new(request: Request, text: str = Form(...), agents: str = Form("*"), tags: str = Form(""),
+                  kind: str = Form("rule")):
     try:
-        lid = knowledge.propose(text, agents, tags, "human", status="active", by=uname(request))
+        lid = knowledge.propose(text, agents, tags, "human", status="active", by=uname(request), kind=kind)
         return RedirectResponse(f"/knowledge?show=active&msg={quote(f'Lesson #{lid} added and active.')}", status_code=303)
     except ValueError as e:
         return RedirectResponse(f"/knowledge?error={quote(str(e))}", status_code=303)

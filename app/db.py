@@ -109,6 +109,7 @@ MIGRATIONS = [  # (table, column, declaration) — added if missing
     ("tasks", "rating_note", "text"),
     ("tasks", "rated_by", "text"),
     ("usage", "ctx_last", "integer"),         # context size of the last model call in the turn
+    ("lessons", "kind", "text default 'rule'"),  # rule | preference | decision
 ]
 
 LEARN_SCHEMA = """
@@ -122,6 +123,22 @@ create table if not exists lessons(               -- team knowledge: approved le
   agent_id integer, task_id integer,
   created integer, decided integer, decided_by text, note text,
   used integer not null default 0);               -- how many runs it was handed to
+"""
+
+DECISIONS_SCHEMA = """
+create table if not exists decisions(             -- assumptions the team made and questions for the human
+  id integer primary key autoincrement,
+  kind text not null,                             -- assumption | question
+  topic text not null default '',                 -- scope: the report / request it belongs to ('' = general)
+  text text not null,
+  basis text not null default '',                 -- evidence it rests on (report, table, lesson) / why it blocks
+  risk text not null default 'medium',            -- low | medium | high
+  options text, recommend text,
+  blocking integer not null default 0,
+  status text not null default 'open',            -- open | confirmed | rejected | answered
+  answer text, evidence text,                     -- the human's answer and their own words
+  agent_id integer, task_id integer,
+  created integer, decided integer, decided_by text, lesson_id integer);
 """
 
 PUBLISH_SCHEMA = """
@@ -145,6 +162,7 @@ def init():
         c.executescript(SCHEMA)
         c.executescript(PUBLISH_SCHEMA)
         c.executescript(LEARN_SCHEMA)
+        c.executescript(DECISIONS_SCHEMA)
         for table, col, decl in MIGRATIONS:
             cols = {r[1] for r in c.execute(f"pragma table_info({table})")}
             if col not in cols:

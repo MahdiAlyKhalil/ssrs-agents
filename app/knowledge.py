@@ -33,7 +33,11 @@ def similar(text, statuses=("proposed", "active")):
     return None
 
 
-def propose(text, agents="*", tags="", source="agent", agent_id=None, task_id=None, status="proposed", by=None):
+KINDS = ("rule", "preference", "decision")   # business/house rule | a human's preference | a human's decision
+
+
+def propose(text, agents="*", tags="", source="agent", agent_id=None, task_id=None, status="proposed", by=None,
+            kind="rule"):
     text = (text or "").strip()
     if len(text) < 15:
         raise ValueError("lesson too short (one concrete, reusable sentence or two)")
@@ -42,12 +46,20 @@ def propose(text, agents="*", tags="", source="agent", agent_id=None, task_id=No
     dup = similar(text)
     if dup:
         raise ValueError(f"already known as lesson #{dup['id']} ({dup['status']})")
+    if source not in ("human", "seed"):
+        # an unconfirmed assumption is the team's own guess: it can't be passed off as team knowledge
+        from . import decisions
+        a = decisions.open_assumption_like(text)
+        if a:
+            raise ValueError(f"that is unconfirmed assumption #{a['id']}; a human must confirm it before it can "
+                             f"become a lesson")
     if isinstance(tags, list):
         tags = ",".join(tags)
-    return db.x("""insert into lessons(text,agents,tags,status,source,agent_id,task_id,created,decided,decided_by)
-                   values(?,?,?,?,?,?,?,?,?,?)""",
+    kind = kind if kind in KINDS else "rule"
+    return db.x("""insert into lessons(text,agents,tags,status,source,agent_id,task_id,created,decided,decided_by,kind)
+                   values(?,?,?,?,?,?,?,?,?,?,?)""",
                 (text, _agents_csv(agents), str(tags or "")[:120], status, source, agent_id, task_id, db.now(),
-                 db.now() if status == "active" else None, by))
+                 db.now() if status == "active" else None, by, kind))
 
 
 def decide(lid, approve, by, text=None, agents=None, note=""):
@@ -79,7 +91,8 @@ def block(key):
         return ""
     out, size, used = [], 0, []
     for r in rows:
-        line = f"- [L{r['id']}] {r['text']}"
+        kind = r.get("kind") or "rule"
+        line = f"- [L{r['id']}]{'' if kind == 'rule' else ' (' + kind + ')'} {r['text']}"
         if size + len(line) > KNOWLEDGE_CHARS:
             out.append(f"- (+{len(rows) - len(used)} more lessons: use search_knowledge)")
             break
@@ -94,7 +107,7 @@ def block(key):
 
 def search(query, limit=10):
     words = [w for w in re.findall(r"\w+", (query or "").lower()) if len(w) > 2]
-    rows = db.q("select id,text,agents,tags from lessons where status='active'")
+    rows = db.q("select id,text,agents,tags,kind from lessons where status='active'")
     scored = []
     for r in rows:
         hay = (r["text"] + " " + r["tags"]).lower()
@@ -222,6 +235,12 @@ def retro_digest(days=7):
     if den:
         parts.append("Approvals the humans DENIED:\n" + "\n".join(
             f"- #{r['id']} {r['title']}: {r['note'] or '(no note)'}" for r in den))
+    wrong = db.q("""select id, topic, text, answer from decisions where kind='assumption' and status='rejected'
+                    and decided>=?""", (since,))
+    if wrong:
+        parts.append("Assumptions the humans REJECTED (the team guessed wrong; a lesson may prevent it next time):\n"
+                     + "\n".join(f"- A{r['id']} [{r['topic'] or 'general'}] {r['text']}: {r['answer'] or '(no note)'}"
+                                 for r in wrong))
     err = db.q("""select t.id, t.title, substr(t.result,1,300) r, a.key from tasks t join agents a on a.id=t.to_agent
                   where t.status='error' and t.created>=?""", (since,))
     if err:

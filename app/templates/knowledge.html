@@ -14,7 +14,7 @@
 {% for r in rows %}
 <div class="card" style="margin-bottom:10px">
   <div style="display:flex;justify-content:space-between;gap:10px">
-    <div class="role">#{{ r.id }} · for <b>{{ 'everyone' if r.agents=='*' else r.agents }}</b>{% if r.tags %} · {{ r.tags }}{% endif %}
+    <div class="role">#{{ r.id }}{% if r.kind and r.kind != 'rule' %} · <b>{{ r.kind }}</b>{% endif %} · for <b>{{ 'everyone' if r.agents=='*' else r.agents }}</b>{% if r.tags %} · {{ r.tags }}{% endif %}
       · from {{ r.emoji or '' }} {{ r.aname or r.source }}{% if r.task_id %} (task #{{ r.task_id }}){% endif %} · {{ r.created|ago }}
       {% if r.status=='active' %} · given {{ r.used }}×{% endif %}
       {% if r.decided_by %} · {{ r.status }} by {{ r.decided_by }}{% endif %}</div>
@@ -54,6 +54,9 @@
     <div style="display:flex;gap:8px;margin-top:8px">
       <input type="text" name="agents" value="*" title="* = everyone, or agent keys: {{ keys|join(', ') }}" style="max-width:260px">
       <input type="text" name="tags" placeholder="tags, e.g. sales,rmg" style="max-width:260px">
+      <select name="kind" title="business rule, your preference, or a decision you made" style="max-width:160px">
+        <option value="rule">Rule</option><option value="preference">Preference</option><option value="decision">Decision</option>
+      </select>
       <button>Add</button>
     </div>
     <div class="role" style="margin-top:4px">Agent keys: {{ keys|join(', ') }}</div>

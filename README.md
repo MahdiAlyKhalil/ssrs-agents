@@ -80,6 +80,13 @@ Admins can add more agents from the UI.
 - **Rendered previews:** `preview_report` renders any page of a test copy to PNG, so the designer can actually look at the layout.
 - **House design standard** (`library/STYLE.md`): A4 landscape, typography, a colour system, a column-width rule, number formats and a checklist.
 - **Numbering and naming rules:** folder-range numbering that is never reused, and title checks.
+- **Execution-first decisions:** a minimal request comes back as a tested draft with few questions.
+  - The team investigates first: similar reports, data and earlier decisions.
+  - Low- and medium-risk gaps are decided and recorded as assumptions (`app/decisions.py`).
+  - The human is asked only about blocking or high-risk gaps. The platform turns a non-blocking question that has a recommendation into an assumption, and caps open questions at 3.
+  - Work continues while a question is open.
+  - Every delivery, and every go-live approval, lists the unconfirmed assumptions and open questions. Answers are recorded only after the human actually replies, and their own words are kept.
+  - An unconfirmed assumption can never become team knowledge; a human can confirm it as a scoped decision or as a standing rule.
 - **Team learning:** agents propose lessons and a human approves them. Approved lessons are injected into future runs, and a weekly retro proposes instruction changes.
 - **Scorecard:** tokens, time, ratings and approvals per week and per agent.
 
@@ -145,12 +152,13 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `app/rdl.py`, `app/rdlparts.py` | RDL validator and targeted RDL readers |
 | `app/sqldata.py` | Read-only SQL gateway |
 | `app/index.py`, `app/usage.py` | Report index and usage analytics |
-| `app/knowledge.py` | Lessons and library |
+| `app/knowledge.py` | Lessons (rules, preferences, decisions) and library |
+| `app/decisions.py` | Assumptions, questions for the human, and recorded human decisions |
 | `app/numbering.py` | Report numbering and naming rules |
 | `app/seed.py` | Default agents and their instructions |
 | `app/site.py` | Site settings and `{@KEY}` tokens |
 | `library/` | Design standard, recipes, report template, SQL snippets |
-| `tests/` | pytest suite for the safety-critical rules (guard, SQL filter, validator, numbering, publishing); SQL Server, SSRS and the network are mocked |
+| `tests/` | pytest suite for the safety-critical rules (guard, SQL filter, validator, numbering, publishing, decision-making); SQL Server, SSRS and the network are mocked |
 
 ## Roles
 

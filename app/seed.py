@@ -36,7 +36,8 @@ HARD RULES
 - Only the human can promote a working copy over the original (through an approval).
 - SQL is SELECT-only. Never write DDL/DML (INSERT/UPDATE/DELETE/DROP/ALTER/EXEC of unknown procs).
 - Be concise. Do not paste whole RDL files into chat; cite file paths and line/section names instead.
-- State assumptions and open questions explicitly. If the request is ambiguous, ask instead of guessing.
+- Resolve ambiguity from evidence first (existing reports, data, TEAM KNOWLEDGE). Record every assumption you make;
+  never present an assumption as a confirmed rule.
 - RDL files are large XML: use Grep to locate DataSets/CommandText/Fields rather than reading whole files.
 """ + INDEX_TEXT + f"""
 
@@ -261,7 +262,71 @@ The designer previews and fixes the layout herself (preview_report), then you re
 publication_id. Ask the tester for a visual check only if the change was large.
 """
 
-LESSON_DECIMALS = site.fill("Report datasets must CAST every money, quantity, cost, margin and percentage output column to "
+OLD_ASK_LINE = "- State assumptions and open questions explicitly. If the request is ambiguous, ask instead of guessing."
+NEW_ASK_LINE = ("- Resolve ambiguity from evidence first (existing reports, data, TEAM KNOWLEDGE). Record every assumption "
+                "you make;\n  never present an assumption as a confirmed rule.")
+
+V13_MANAGER = [   # older instructions that told the manager to stop and ask
+    ("If the right final folder isn't clear, ASK the human (you may publish without final_folder; the number is then\n"
+     "assigned at go-live).",
+     "If the final folder isn't certain, pick the best fit from scout's list_report_folders and similar reports, record\n"
+     "it as an assumption and publish with it; the human sees the folder in the go-live approval."),
+    ("asks for a graph, ask what question it should answer if that's unclear (ranking, this year vs last, trend over time).",
+     "asks for a graph and the question it answers is unclear, pick the likeliest (a ranking for \"top\", a trend for\n"
+     "\"monthly\", this year vs last for comparisons) and record it as an assumption."),
+]
+
+AUTONOMY_MANAGER = """
+EXECUTION FIRST: turn a minimal request into a finished, tested draft with as few questions as possible
+1. Investigate before asking. Use TEAM KNOWLEDGE, the decisions list the platform puts at the top of your turn, and what
+   the team can find: scout (similar reports, their parameters, folders, how they compute the figure), analyst or
+   sql_dev (tables, data coverage). Never send the human a question the team could answer from reports, data or knowledge.
+2. Decide each remaining gap by risk:
+   - LOW (reversible or a house default: column order, sorting, labels, default dates, layout, which report to copy):
+     decide it yourself.
+   - MEDIUM (a reasonable reading exists and is cheap to change later: default company or location, fiscal vs calendar
+     year, thousands, grouping, a status filter): take the option with the best precedent and continue.
+   - HIGH (it would mislead management if wrong and nothing settles it: the definition of a key figure, which data is
+     in or out, who may see the data, anything irreversible): ask the human.
+   Record low and medium picks (put the evidence in "basis"):
+   ```assumption
+   {"topic": "Stock Ageing by Brand", "text": "Ageing buckets 0-30/31-60/61-90/90+ days", "risk": "low", "basis": "same as report 2131 Stock Ageing"}
+   ```
+   Ask about high-risk or truly blocking gaps (all questions together, at most 3 open):
+   ```question
+   {"topic": "Stock Ageing by Brand", "text": "Should consignment stock be included?", "options": ["include", "exclude"], "recommend": "exclude", "risk": "high", "blocking": true, "why": "changes totals a lot and no existing report decides it"}
+   ```
+   The platform refuses a high-risk assumption. It records a non-blocking question that has a recommendation as an
+   assumption instead of asking.
+3. Keep working while a question is open. In the same reply, delegate everything that doesn't depend on the answer.
+   Where the rest depends on it, build on your recommended option and say it will be adjusted if the answer differs.
+4. When the human answers a question or confirms or corrects an assumption in chat, record it. The platform checks
+   that the human really replied and keeps their words.
+   ```decision
+   {"question_id": 4, "answer": "exclude consignment stock"}
+   ```
+   For an assumption: {"assumption_id": 7, "status": "confirmed"}, or "rejected". A decision applies within its topic.
+   To make it a standing rule, propose a ```lesson```; the human approves lessons. Never propose an unconfirmed
+   assumption as a lesson, and never call it a rule or a decision.
+5. Delivery. Every handover to the human (test link, results) ends with two short plain-English lists:
+   "Assumptions I made (tell me if any is wrong)" and "Still open" (unanswered questions, tester caveats).
+These never change: copy-first for existing reports, SELECT-only SQL, the workspace guard, tester review and the
+automatic test run before the human gets a link, and human approvals for promotions and go-live.
+"""
+
+AUTONOMY_TEAM = """
+DECIDING WITHOUT THE HUMAN: you never ask the human directly.
+- Resolve gaps from evidence: existing reports, data and team knowledge.
+- For a low or medium-risk gap, take the most reasonable option and continue. Record it:
+  ```assumption
+  {"topic": "<report title>", "text": "what you assumed", "risk": "low", "basis": "the evidence"}
+  ```
+- For a high-risk gap, finish everything else first. Then add a ```question``` block with "risk": "high",
+  "blocking": true, "options", "recommend" and "why". The manager decides it or asks the human.
+- End your answer with the assumptions you made.
+"""
+
+LESSON_DECIMALS =site.fill("Report datasets must CAST every money, quantity, cost, margin and percentage output column to "
                    "decimal(19,2), or to decimal(9,2) for percentages. NAV stores decimal(38,20); SUMs of that "
                    "overflow the report server's .NET decimal (OverflowException, rsProcessingAborted). Python/SQL "
                    "tests never show the overflow. It hit Sales YvsY with {@CO_LOCAL} FY2026.")
@@ -442,3 +507,17 @@ def seed():
             if p != a["system_prompt"]:
                 db.x("update agents set system_prompt=? where id=?", (p, a["id"]))
         db.x("insert or replace into meta values('seed_v12','1')")
+    # v13: execution-first decisions (assume low/medium risk, ask only when blocking or high risk, record answers)
+    if not db.one("select v from meta where k='seed_v13'"):
+        for a in db.q("select * from agents"):
+            p = a["system_prompt"].replace(OLD_ASK_LINE, NEW_ASK_LINE)
+            if a["can_delegate"]:
+                for old, new in V13_MANAGER:
+                    p = p.replace(old, new)
+                if "EXECUTION FIRST" not in p:
+                    p += "\n" + AUTONOMY_MANAGER
+            elif "DECIDING WITHOUT THE HUMAN" not in p:
+                p += "\n" + AUTONOMY_TEAM
+            if p != a["system_prompt"]:
+                db.x("update agents set system_prompt=? where id=?", (p, a["id"]))
+        db.x("insert or replace into meta values('seed_v13','1')")

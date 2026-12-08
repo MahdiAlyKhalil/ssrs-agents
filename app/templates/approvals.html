@@ -1,5 +1,43 @@
 {% extends "base.html" %}{% block body %}
 <h2>Approvals</h2><div class="sub">Nothing touches a real report until you approve here. Promotion backs up the original first.</div>
+{% if questions %}
+<h3>Questions for you</h3><div class="sub">The team only asks when it is blocked or the risk is high. It keeps working on everything else meanwhile.</div>
+{% for q in questions %}
+<div class="card" style="margin-bottom:12px">
+  <div style="display:flex;justify-content:space-between;gap:10px"><h3>Q{{ q.id }} {{ q.text }}</h3><span class="pill pending">{{ q.risk }} risk</span></div>
+  <div class="role">{{ q.emoji }} {{ q.aname }} · {{ q.created|ago }}{% if q.topic %} · {{ q.topic }}{% endif %}</div>
+  {% if q.basis %}<p style="white-space:pre-wrap">Why it needs you: {{ q.basis }}</p>{% endif %}
+  {% if can('approver') %}
+  <form method="post" action="/approvals/questions/{{ q.id }}/answer" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    {% for o in q.opts %}<button class="{{ 'ok' if o == q.recommend else '' }}" name="answer" value="{{ o }}">{{ o }}{% if o == q.recommend %} (recommended){% endif %}</button>{% endfor %}
+    {% if q.recommend and q.recommend not in q.opts %}<button class="ok" name="answer" value="{{ q.recommend }}">{{ q.recommend }} (recommended)</button>{% endif %}
+  </form>
+  <form method="post" action="/approvals/questions/{{ q.id }}/answer" style="display:flex;gap:8px;align-items:center;margin-top:6px">
+    <input type="text" name="answer" placeholder="Or type your answer" required>
+    <button>Answer</button>
+  </form>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}
+{% if assumptions %}
+<h3>Assumptions the team made</h3><div class="sub">The team's own choices, made so it could keep working. They are not rules until you confirm them. "Confirm + team rule" also makes it a standing rule for future work.</div>
+{% for a in assumptions %}
+<div class="card" style="margin-bottom:8px">
+  <div style="display:flex;justify-content:space-between;gap:10px"><div><b>A{{ a.id }}</b> {{ a.text }}</div><span class="pill">{{ a.risk }} risk</span></div>
+  <div class="role">{{ a.emoji }} {{ a.aname }} · {{ a.created|ago }}{% if a.topic %} · {{ a.topic }}{% endif %}{% if a.basis %} · based on: {{ a.basis }}{% endif %}</div>
+  {% if can('approver') %}
+  <form method="post" action="/approvals/assumptions/{{ a.id }}/decide" style="display:flex;gap:8px;align-items:center;margin-top:6px">
+    <input type="text" name="note" placeholder="Optional note (say what is right if you reject)">
+    <button class="ok" name="decision" value="confirm">Confirm</button>
+    <button name="decision" value="rule">Confirm + team rule</button>
+    <button class="bad" name="decision" value="reject">Reject</button>
+  </form>
+  {% endif %}
+</div>
+{% endfor %}
+{% endif %}
+{% if questions or assumptions %}<h3>Approvals</h3>{% endif %}
 {% for r in rows %}
 <div class="card" style="margin-bottom:12px">
   <div style="display:flex;justify-content:space-between;gap:10px"><h3>#{{ r.id }} {{ r.title }}</h3><span class="pill {{ r.status }}">{{ r.status }}</span></div>

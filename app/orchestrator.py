@@ -6,10 +6,10 @@ import re
 import time
 import uuid
 
-from . import db, knowledge, rdl, reports, runner
+from . import db, decisions, knowledge, rdl, reports, runner
 from .config import MAX_DEPTH, CONDENSE_AT, TASK_MODELS
 
-BLOCK = re.compile(r"```(delegate|approval|publish|lesson)[ \t]*\r?\n(.*?)```", re.S)
+BLOCK = re.compile(r"```(delegate|approval|publish|lesson|assumption|question|decision)[ \t]*\r?\n(.*?)```", re.S)
 _bg = set()
 
 
@@ -24,17 +24,59 @@ async def dispatch(agent_id, prompt, depth=0, task_id=None):
     notes = db.take_notes(agent_id)
     if notes:
         prompt = "[Platform notes since your last turn]\n" + "\n\n".join(notes) + "\n[End of notes]\n\n" + prompt
+    ag = db.one("select can_delegate from agents where id=?", (agent_id,))
+    if ag and ag["can_delegate"]:
+        prompt = decisions.manager_context() + prompt   # open assumptions/questions + recent human decisions
     text, err = await runner.run_agent(agent_id, prompt, task_id)
     db.add_message(agent_id, "system" if err else "assistant", ("⚠ " + text) if err else text, task_id)
     if not err:
-        await route(agent_id, text, depth)
+        await route(agent_id, text, depth, task_id=task_id)
     a = db.one("select ctx_tokens from agents where id=?", (agent_id,))
     if a and (a["ctx_tokens"] or 0) > CONDENSE_AT:
         spawn(runner.condense(agent_id))   # chat got big: every later turn would re-read all of it
     return text, err
 
 
-async def route(agent_id, text, depth, from_task=False):
+def _manager_id():
+    m = db.one("select id from agents where can_delegate=1 and enabled=1 order by id")
+    return m["id"] if m else None
+
+
+def _route_decision_block(agent, kind, data, task_id):
+    items = data if isinstance(data, list) else [data]
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        if kind == "assumption":
+            try:
+                aid = decisions.assume(it, agent["id"], task_id)
+                db.add_message(agent["id"], "system", f"📝 Assumption #{aid} recorded (unconfirmed): {it.get('text', '')}")
+            except decisions.DecisionError as e:
+                db.add_message(agent["id"], "system", f"Assumption not recorded: {e}")
+        elif kind == "question":
+            outcome, _id, msg = decisions.ask(it, agent, task_id)
+            if outcome == "escalated":   # team members never ask the human: the manager decides or asks
+                mid = _manager_id()
+                if mid:
+                    db.note(mid, f"↪ {agent['name']} needs a decision: {it.get('text', '')}"
+                                 f"{' Options: ' + ', '.join(map(str, it['options'])) if isinstance(it.get('options'), list) else ''}"
+                                 f"{' Recommended: ' + str(it['recommend']) if it.get('recommend') else ''}"
+                                 f" Why: {it.get('why') or it.get('basis') or '?'}. Decide it from evidence (record an "
+                                 f"assumption) or ask the human with a question block.")
+                db.add_message(agent["id"], "system", "Question passed to the manager.")
+            elif msg:
+                db.add_message(agent["id"], "system", msg)
+        elif kind == "decision":
+            if not agent["can_delegate"]:
+                db.add_message(agent["id"], "system", "Only the manager records the human's decisions.")
+                continue
+            try:
+                db.add_message(agent["id"], "system", "✔ " + decisions.record(it, agent["id"]))
+            except decisions.DecisionError as e:
+                db.add_message(agent["id"], "system", f"Decision not recorded: {e}")
+
+
+async def route(agent_id, text, depth, from_task=False, task_id=None):
     agent = db.one("select * from agents where id=?", (agent_id,))
     for kind, body in BLOCK.findall(text):
         try:
@@ -42,7 +84,9 @@ async def route(agent_id, text, depth, from_task=False):
         except Exception as e:
             db.add_message(agent_id, "system", f"Control block ignored (invalid JSON): {e}")
             continue
-        if kind == "delegate":
+        if kind in ("assumption", "question", "decision"):
+            _route_decision_block(agent, kind, data, task_id)
+        elif kind == "delegate":
             if not agent["can_delegate"]:
                 db.add_message(agent_id, "system", "Only delegating agents (the manager) may assign tasks.")
                 continue
@@ -146,7 +190,7 @@ async def _task_turn(t, prompt):
     text, err = await runner.run_agent(t["to_agent"], prompt, t["id"], fresh=True, model=t.get("model"))
     db.add_message(t["to_agent"], "system" if err else "assistant", ("⚠ " + text) if err else text, t["id"])
     if not err:
-        await route(t["to_agent"], text, t["depth"] + 1, from_task=True)
+        await route(t["to_agent"], text, t["depth"] + 1, from_task=True, task_id=t["id"])
     return text, err
 
 
@@ -158,7 +202,9 @@ async def _batch_check(t):
                    where batch=? order by t.id""", (t["batch"],))
     parts = [f"### Task #{r['id']} — {r['title']} ({r['aname']}, {r['status']})\n{(r['result'] or '')[:6000]}" for r in rows]
     report = "Your delegated tasks have finished. Results:\n\n" + "\n\n".join(parts) + \
-             "\n\nSummarise for the human, and if more work is needed delegate again; if something needs sign-off, raise an approval."
+             "\n\nIf more work is needed, delegate again (don't stop to ask about anything you can decide or assume). " \
+             "If something needs sign-off, raise an approval. When you report to the human, end with 'Assumptions I " \
+             "made' and 'Still open' (see the decisions list at the top of this turn)."
     mgr = t["from_agent"]
     db.add_message(mgr, "system", f"✅ Batch finished ({len(rows)} task(s)) — reporting to manager")
     spawn(dispatch(mgr, report, t["depth"] + 1))
@@ -195,7 +241,13 @@ async def _publish(agent, d):
                          f"Automatic test run passed:\n{publish.smoke_text(results)}\n"
                          + (f"Number reserved: {r['number']} → final name {r['final_name']} in {r['final_folder']}\n"
                             if r.get("number") else "")
-                         + (f"Next: {r['next']}" if r.get("next") else "Next: the human re-tests the same link.") + w)
+                         + (f"Next: {r['next']}" if r.get("next") else "Next: the human re-tests the same link.") + w
+                         + _open_list(d.get("title") or (publish.get(pid) or {}).get("title")))
+
+
+def _open_list(topic):
+    t = decisions.delivery_text(topic)
+    return ("\n\nTell the human together with the link (plain English):\n" + t) if t else ""
 
 
 def _live_approval(agent, d):
@@ -211,13 +263,17 @@ def _live_approval(agent, d):
         return
     folder = d.get("final_folder") or p["final_folder"]
     if not p["replaces"] and not folder:
-        db.add_message(agent["id"], "system", "Approval not raised: ask the human for the final folder first.")
+        db.add_message(agent["id"], "system", "Approval not raised: it needs final_folder. Pick the best fit (scout's list_report_folders), record "
+                       "it as an assumption and raise the approval with it; the human sees the folder before approving.")
         return
     tested = (f"🧪 Test link run {p['runs']}× by {p['users'] or '?'}, {p['errors']} error(s), last {p['last_run']}."
               if p["runs"] else "⚠ The test link has NOT been run yet (as of the last check).")
     where = (f"REPLACES the live report {p['replaces']} (live version backed up first)." if p["replaces"]
              else f"Moves {p['test_path']} → {folder}/" + (p["name"] or "<number assigned on approval>_" + p["title"]))
     summary = f"{tested}\n{where}\nTest link: {publish.link(p)}\n\n{d.get('summary', '')}"
+    open_ = decisions.delivery_text(p["title"])
+    if open_:
+        summary += ("\n\n⚠ Approving go-live does NOT confirm these (confirm or correct them above):\n" + open_)
     data = json.dumps({"publication_id": int(pid), "final_folder": folder, "_": 0})
     aid = db.x("insert into approvals(agent_id,kind,title,summary,data,created) values(?,?,?,?,?,?)",
                (agent["id"], "report_live", str(d.get("title", f"Go live: {p['title']}"))[:200], summary, data, db.now()))

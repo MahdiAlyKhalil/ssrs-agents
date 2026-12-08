@@ -94,7 +94,9 @@ TOOLS = [
          "file_name": {"type": "string", "description": "e.g. 'Stock Ageing by Location.rdl'"}},
          "required": ["template", "file_name"]}},
     {"name": "search_knowledge",
-     "description": "Search the team's approved lessons (data quirks, business rules, house patterns, past corrections). "
+     "description": "Search the team's approved lessons (data quirks, business rules, preferences, house patterns, past "
+                    "corrections) and the humans' earlier decisions (answered questions, confirmed or rejected "
+                    "assumptions, each scoped to a topic). Use it before assuming or asking anything. "
                     "Your instructions already list the lessons for your role; use this for anything not listed.",
      "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
     {"name": "propose_lesson",
@@ -281,7 +283,8 @@ def call(name, a):
         return rdlparts.from_template(a["template"], a["file_name"])
     if name == "search_knowledge":
         from app import knowledge
-        return {"lessons": knowledge.search(a["query"])}
+        from app import decisions
+        return {"lessons": knowledge.search(a["query"]), "human_decisions": decisions.search(a["query"])}
     if name == "propose_lesson":
         from app import db, knowledge
         key = os.environ.get("AGENT_KEY")
