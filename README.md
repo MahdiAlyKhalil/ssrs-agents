@@ -87,6 +87,11 @@ Admins can add more agents from the UI.
   - Work continues while a question is open.
   - Every delivery, and every go-live approval, lists the unconfirmed assumptions and open questions. Answers are recorded only after the human actually replies, and their own words are kept.
   - An unconfirmed assumption can never become team knowledge; a human can confirm it as a scoped decision or as a standing rule.
+- **Autonomy setting, per user** (on the manager's chat page and My account). It applies to work started by that user's messages:
+  - **Consultative:** asks before making significant decisions. Medium-risk choices go to the human, with a recommendation, and work continues on that recommendation.
+  - **Balanced:** resolves routine decisions independently. Medium-risk choices are decided only when a precedent settles them (an existing report, a lesson or an earlier decision); otherwise the team asks.
+  - **Autonomous:** delivers a tested draft with minimal interruptions.
+  - In every mode, low-risk gaps are decided by the team, high-risk ones are always asked, and the publishing approvals are unchanged.
 - **Team learning:** agents propose lessons and a human approves them. Approved lessons are injected into future runs, and a weekly retro proposes instruction changes.
 - **Scorecard:** tokens, time, ratings and approvals per week and per agent.
 
@@ -136,6 +141,7 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `KNOWLEDGE_CHARS` | 9000 | lesson text injected per agent |
 | `BIG_RDL` | 40000 | RDL bytes above which whole-file reads are blocked |
 | `RETRO_DAYS` | 7 | weekly retro (0 = off) |
+| `AUTONOMY` | autonomous | default autonomy mode for users who haven't chosen one (consultative / balanced / autonomous) |
 | `HOST` / `PORT` | 127.0.0.1 / 8700 | bind address |
 
 ## Code map

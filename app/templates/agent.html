@@ -21,6 +21,15 @@
       <div class="kv"><span>Chat context</span><b>{{ (agent.ctx_tokens or 0)|k }} / {{ condense_at|k }}</b></div>
       <div class="kv"><span>Lessons it gets</span><b><a href="/knowledge?show=active">{{ lessons }}</a></b></div>
     </div>
+    {% if agent.can_delegate and can('member') %}
+    <form class="card" method="post" action="/account/autonomy" style="margin:0">
+      <input type="hidden" name="back" value="/agents/{{ agent.id }}">
+      <label for="mode"><b>How much should {{ agent.name }} decide alone?</b></label>
+      <select id="mode" name="mode" onchange="this.form.submit()" style="width:100%;margin-top:6px">
+        {% for k, m in modes.items() %}<option value="{{ k }}" {{ 'selected' if k == my_mode }}>{{ m.label }}: {{ m.about }}</option>{% endfor %}
+      </select>
+      <div class="role" style="font-size:12px;margin-top:6px">Your own setting. It applies to the work after your messages. High-risk questions are always asked, and nothing goes live without your approval.</div>
+    </form>{% endif %}
     {% if can('admin') %}<a class="btn ghost" href="/agents/{{ agent.id }}/edit">✏️ Edit agent</a>{% endif %}
     {% if can('member') %}<button class="ghost" hx-post="/agents/{{ agent.id }}/stop" hx-swap="none">⏹ Stop current run</button>
     <form method="post" action="/agents/{{ agent.id }}/condense"><button class="ghost" style="width:100%" title="Summarise the chat into a short handover and continue from it (keeps the gist, cuts the tokens every reply re-reads)">🗜 Condense conversation</button></form>

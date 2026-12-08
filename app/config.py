@@ -39,6 +39,7 @@ KNOWLEDGE_CHARS = int(os.environ.get("KNOWLEDGE_CHARS", "9000"))  # max lesson t
 BIG_RDL = int(os.environ.get("BIG_RDL", "40000"))                # bytes: bigger .rdl files must be read in parts
 RETRO_DAYS = int(os.environ.get("RETRO_DAYS", "7"))              # weekly retro: manager reviews feedback (0 = off)
 TASK_MODELS = ("haiku", "sonnet", "opus")
+AUTONOMY = os.environ.get("AUTONOMY", "autonomous").lower()      # default mode: consultative | balanced | autonomous
 
 HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", "8700"))

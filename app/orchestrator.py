@@ -53,6 +53,11 @@ def _route_decision_block(agent, kind, data, task_id):
                 db.add_message(agent["id"], "system", f"📝 Assumption #{aid} recorded (unconfirmed): {it.get('text', '')}")
             except decisions.DecisionError as e:
                 db.add_message(agent["id"], "system", f"Assumption not recorded: {e}")
+                mid = _manager_id()
+                if not agent["can_delegate"] and mid:   # its run is over: the manager must settle it, not lose it
+                    db.note(mid, f"↪ {agent['name']} assumed ({it.get('risk') or 'medium'} risk): {it.get('text', '')}"
+                                 f"{' (basis: ' + str(it['basis']) + ')' if it.get('basis') else ''}. "
+                                 f"Not accepted as an assumption: {e}")
         elif kind == "question":
             outcome, _id, msg = decisions.ask(it, agent, task_id)
             if outcome == "escalated":   # team members never ask the human: the manager decides or asks
@@ -176,7 +181,7 @@ async def _delegate(manager, items, depth):
 async def _run_task(tid):
     t = db.one("select * from tasks where id=?", (tid,))
     db.x("update tasks set status='running' where id=?", (tid,))
-    prompt = f"TASK #{tid} — {t['title']}\n\n{t['instructions']}"
+    prompt = f"TASK #{tid} — {t['title']}\n\n{t['instructions']}\n\n{decisions.mode_line(for_manager=False)}"
     db.add_message(t["to_agent"], "user", prompt, tid)
     text, err = await _task_turn(t, prompt)
     db.x("update tasks set status=?, result=?, finished=? where id=?",

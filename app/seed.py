@@ -310,6 +310,7 @@ EXECUTION FIRST: turn a minimal request into a finished, tested draft with as fe
    assumption as a lesson, and never call it a rule or a decision.
 5. Delivery. Every handover to the human (test link, results) ends with two short plain-English lists:
    "Assumptions I made (tell me if any is wrong)" and "Still open" (unanswered questions, tester caveats).
+The AUTONOMY MODE at the top of each turn (the human's own setting) adjusts step 2 for medium-risk gaps; follow it.
 These never change: copy-first for existing reports, SELECT-only SQL, the workspace guard, tester review and the
 automatic test run before the human gets a link, and human approvals for promotions and go-live.
 """
@@ -521,3 +522,14 @@ def seed():
             if p != a["system_prompt"]:
                 db.x("update agents set system_prompt=? where id=?", (p, a["id"]))
         db.x("insert or replace into meta values('seed_v13','1')")
+    # v14: autonomy modes (consultative / balanced / autonomous) adjust how medium-risk gaps are handled
+    if not db.one("select v from meta where k='seed_v14'"):
+        for a in db.q("select * from agents where can_delegate=1"):
+            p = a["system_prompt"]
+            if "AUTONOMY MODE at the top" not in p:
+                p = p.replace("These never change: copy-first for existing reports,",
+                              "The AUTONOMY MODE at the top of each turn (the human's own setting) adjusts step 2 for "
+                              "medium-risk gaps; follow it.\nThese never change: copy-first for existing reports,")
+            if p != a["system_prompt"]:
+                db.x("update agents set system_prompt=? where id=?", (p, a["id"]))
+        db.x("insert or replace into meta values('seed_v14','1')")

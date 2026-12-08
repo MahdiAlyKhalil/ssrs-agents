@@ -110,6 +110,7 @@ MIGRATIONS = [  # (table, column, declaration) — added if missing
     ("tasks", "rated_by", "text"),
     ("usage", "ctx_last", "integer"),         # context size of the last model call in the turn
     ("lessons", "kind", "text default 'rule'"),  # rule | preference | decision
+    ("users", "autonomy", "text"),               # consultative | balanced | autonomous (null = site default)
 ]
 
 LEARN_SCHEMA = """

@@ -130,6 +130,8 @@ def ctx(request, **kw):
     kw["user"] = u
     kw["can"] = lambda role: auth.can(u, role)
     kw["ix"] = index.status
+    kw["modes"] = decisions.MODES
+    kw["my_mode"] = decisions.user_mode(u) if u else decisions.default_mode()
     return kw
 
 
@@ -189,6 +191,16 @@ def setup_post(request: Request, username: str = Form(...), password: str = Form
 @app.get("/account", response_class=HTMLResponse)
 def account(request: Request, msg: str = ""):
     return render(request, "account.html", msg=msg)
+
+
+@app.post("/account/autonomy")
+def account_autonomy(request: Request, mode: str = Form(...), back: str = Form("/account")):
+    try:
+        decisions.set_user_mode(request.state.user["id"], mode)
+    except decisions.DecisionError:
+        pass
+    back = back if back.startswith("/") and not back.startswith("//") else "/account"
+    return RedirectResponse(back, status_code=303)
 
 
 @app.post("/account/password")

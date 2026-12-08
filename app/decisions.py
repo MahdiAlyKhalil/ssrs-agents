@@ -14,8 +14,32 @@ import re
 from . import db
 
 RISKS = ("low", "medium", "high")
-MAX_OPEN_QUESTIONS = 3       # questions waiting for the human at once; ask them together, not one by one
 CONTEXT_CHARS = 2500         # cap on what is injected into the manager's turn
+
+# Autonomy modes (per user; the default comes from config.AUTONOMY). High risk is always asked in every mode, and
+# low risk is always decided by the team. The modes differ on MEDIUM-risk gaps and on how many questions may wait.
+MODES = {
+    "consultative": dict(
+        label="Consultative", about="Ask before making significant decisions.", max_open=8,
+        manager="Ask the human before any significant (medium or high-risk) choice. Decide only low-risk, routine "
+                "things yourself. Ask medium-risk questions with your recommendation and don't block on them: keep "
+                "building on the recommendation until the human answers.",
+        team="Record only low-risk choices as assumptions. For any medium or high-risk choice, add a question block "
+             "with your recommendation; the manager takes it to the human."),
+    "balanced": dict(
+        label="Balanced", about="Resolve routine decisions independently.", max_open=5,
+        manager="Decide routine choices yourself: low-risk always, and medium-risk ONLY when a precedent settles it "
+                "(an existing report, a lesson or an earlier decision, cited in 'basis'). Ask the human about other "
+                "medium-risk choices, with your recommendation, without blocking on them.",
+        team="Record low-risk choices, and medium-risk ones that a precedent settles (cite it in 'basis'), as "
+             "assumptions. Otherwise add a question block with your recommendation."),
+    "autonomous": dict(
+        label="Autonomous", about="Deliver a tested draft with minimal interruptions.", max_open=3,
+        manager="Decide low and medium-risk choices yourself and record them. Ask the human only when blocked or "
+                "the risk is high.",
+        team="Record low and medium-risk choices as assumptions. Ask (question block) only about high-risk gaps."),
+}
+MAX_OPEN_QUESTIONS = MODES["autonomous"]["max_open"]
 
 
 class DecisionError(ValueError):
@@ -25,6 +49,44 @@ class DecisionError(ValueError):
 def _risk(v):
     v = str(v or "").strip().lower()
     return v if v in RISKS else "medium"
+
+
+def default_mode():
+    from .config import AUTONOMY
+    return AUTONOMY if AUTONOMY in MODES else "autonomous"
+
+
+def user_mode(user):
+    """A user's own setting (users.autonomy), else the site default."""
+    m = (user or {}).get("autonomy")
+    return m if m in MODES else default_mode()
+
+
+def set_user_mode(user_id, mode):
+    if mode not in MODES:
+        raise DecisionError(f"unknown autonomy mode: {mode}")
+    db.x("update users set autonomy=? where id=?", (mode, user_id))
+
+
+def mode():
+    """The mode in force: that of the human who last wrote to the manager (they are who the team works for now)."""
+    last = db.one("""select m.user from messages m join agents a on a.id=m.agent_id
+                     where a.can_delegate=1 and m.role='user' and m.task_id is null and m.user is not null
+                     order by m.id desc limit 1""")
+    if last:
+        u = db.one("select * from users where active=1 and (display=? or username=?) order by id limit 1",
+                   (last["user"], last["user"]))
+        if u:
+            return user_mode(u)
+    return default_mode()
+
+
+def mode_line(for_manager=True, m=None):
+    m = m or mode()
+    spec = MODES[m]
+    return (f"AUTONOMY MODE: {spec['label']} ({spec['about']}) "
+            + (spec["manager"] + f" At most {spec['max_open']} questions may wait at once." if for_manager
+               else spec["team"]))
 
 
 def _text(d, *keys):
@@ -39,21 +101,34 @@ def _norm(t):
     return re.sub(r"\s+", " ", (t or "").strip().lower())
 
 
-def triage(d, kind="question"):
-    """Pure rule: what the platform does with an assumption or question block.
+def triage(d, kind="question", m=None):
+    """Pure rule: what the platform does with an assumption or question block under autonomy mode `m`.
     Returns 'assume' (record it, keep working), 'ask' (show it to the human) or 'refuse' (with a reason)."""
+    m = m if m in MODES else default_mode()
     risk, blocking = _risk(d.get("risk")), bool(d.get("blocking"))
+    precedent = len(_text(d, "basis")) >= 10
     if kind == "assumption":
         if risk == "high":
             return "refuse", ("A high-risk gap can't be assumed: ask the human with a question block "
                               "(blocking, with options and your recommendation).")
+        if risk == "medium" and m == "consultative":
+            return "refuse", ("Consultative mode: medium-risk choices go to the human. Ask it as a question with "
+                              "your recommendation and keep building on that until they answer.")
+        if risk == "medium" and m == "balanced" and not precedent:
+            return "refuse", ("Balanced mode: a medium-risk assumption needs a precedent in 'basis' (an existing "
+                              "report, a lesson or an earlier decision). Without one, ask with your recommendation.")
         return "assume", ""
     if risk == "high" or blocking:
         if len(_text(d, "why", "basis")) < 10:
             return "refuse", ("Say why it can't be decided from reports, data or team knowledge ('why'), "
                               "or decide it yourself and record an assumption.")
         return "ask", ""
-    if _text(d, "recommend"):
+    has_rec = bool(_text(d, "recommend"))
+    if risk == "medium" and m != "autonomous" and not (m == "balanced" and precedent):
+        if has_rec:
+            return "ask", ""   # not blocking: the team keeps building on the recommendation meanwhile
+        return "refuse", "Add your recommendation ('recommend') so the work can continue while the human decides."
+    if has_rec:
         return "assume", ""
     return "refuse", ("Not blocking and not high-risk: pick the most reasonable option, record it as an assumption "
                       "and continue. Don't interrupt the human for it.")
@@ -66,14 +141,15 @@ def _dup(kind, topic, text):
     return None
 
 
-def assume(d, agent_id, task_id=None):
+def assume(d, agent_id, task_id=None, m=None, _checked=False):
     """Record an assumption. Returns its id; raises DecisionError when it must be a question instead."""
     text = _text(d, "text", "assumption")
     if len(text) < 8:
         raise DecisionError("assumption needs 'text' (what you assumed)")
-    action, why = triage(d, "assumption")
-    if action == "refuse":
-        raise DecisionError(why)
+    if not _checked:
+        action, why = triage(d, "assumption", m or mode())
+        if action == "refuse":
+            raise DecisionError(why)
     topic = _text(d, "topic")[:120]
     dup = _dup("assumption", topic, text)
     if dup:
@@ -83,19 +159,20 @@ def assume(d, agent_id, task_id=None):
                 (topic, text[:1000], _text(d, "basis", "why")[:600], _risk(d.get("risk")), agent_id, task_id, db.now()))
 
 
-def ask(d, agent, task_id=None):
+def ask(d, agent, task_id=None, m=None):
     """Handle a question block. Returns (outcome, id, message for the agent).
     outcome: 'asked' (waiting for the human), 'assumed' (recorded as an assumption instead), 'escalated' (a team
     member's question, passed to the manager), 'refused'."""
+    m = m or mode()
     text = _text(d, "text", "question")
     if len(text) < 8:
         return "refused", None, "Question not raised: it needs 'text'."
-    action, why = triage(d, "question")
+    action, why = triage(d, "question", m)
     rec = _text(d, "recommend")
     topic = _text(d, "topic")[:120]
     if action == "assume":
         aid = assume({"topic": topic, "text": f"{text} -> {rec}", "risk": d.get("risk") or "medium",
-                      "basis": _text(d, "why", "basis") or "recommended option"}, agent["id"], task_id)
+                      "basis": _text(d, "basis", "why") or "recommended option"}, agent["id"], task_id, m, _checked=True)
         return "assumed", aid, (f"📝 Question not sent to the human: it isn't blocking and has a recommendation, so it "
                                 f"was recorded as assumption #{aid} ({rec}). Carry on with it; the human sees it in "
                                 f"the delivery and can correct it.")
@@ -107,7 +184,7 @@ def ask(d, agent, task_id=None):
     if dup:
         return "asked", dup["id"], f"❓ Question #{dup['id']} is already waiting for the human."
     n = db.one("select count(*) n from decisions where kind='question' and status='open'")["n"]
-    if n >= MAX_OPEN_QUESTIONS:
+    if n >= MODES[m]["max_open"]:
         return "refused", None, (f"Question not raised: {n} questions are already waiting. Build on your recommended "
                                  f"option (record an assumption) or fold it into an open question.")
     opts = d.get("options")
@@ -229,8 +306,9 @@ def delivery_text(topic=None):
 
 
 def manager_context():
-    """Injected at the start of each manager turn: open items plus recent human decisions (scoped by topic)."""
-    parts = []
+    """Injected at the start of each manager turn: the autonomy mode, open items, and recent human decisions
+    (scoped by topic)."""
+    parts = [mode_line()]
     d = delivery_text()
     if d:
         parts.append(d)
@@ -240,8 +318,6 @@ def manager_context():
         parts.append("RECENT HUMAN DECISIONS (apply them within their topic):\n" + "\n".join(
             f"- {('Q' if r['kind'] == 'question' else 'A')}{r['id']} [{r['topic'] or 'general'}] {r['text']}"
             f" => {r['status'].upper()}{(': ' + r['answer']) if r['answer'] else ''}" for r in rec))
-    if not parts:
-        return ""
     text = "\n".join(parts)
     if len(text) > CONTEXT_CHARS:
         text = text[:CONTEXT_CHARS] + " …"

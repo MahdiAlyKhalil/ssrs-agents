@@ -52,7 +52,7 @@ def open_rows(kind):
     ({"risk": "HIGH", "why": "who may see salaries"}, "question", "ask"),
 ])
 def test_triage(d, kind, expected):
-    assert decisions.triage(d, kind)[0] == expected
+    assert decisions.triage(d, kind, "autonomous")[0] == expected
 
 
 # ---------- the manager's blocks ----------
@@ -228,8 +228,8 @@ def test_decision_block_cannot_approve_an_approval(team):
 
 
 # ---------- delivery ----------
-def test_manager_context_lists_open_items_and_is_empty_otherwise(team):
-    assert decisions.manager_context() == ""
+def test_manager_context_lists_open_items(team):
+    assert "UNCONFIRMED" not in decisions.manager_context()
     route(team["manager"], block("assumption", {"topic": TOPIC, "text": "Ageing buckets of 30 days", "risk": "low"}))
     ctx = decisions.manager_context()
     assert "UNCONFIRMED ASSUMPTIONS" in ctx and "Ageing buckets of 30 days" in ctx
@@ -290,3 +290,119 @@ def test_v13_rewrites_an_older_manager_prompt(team):
     seed.seed()
     p = db.one("select system_prompt from agents where id=?", (m,))["system_prompt"]
     assert seed.OLD_ASK_LINE not in p and seed.V13_MANAGER[0][1] in p and "EXECUTION FIRST" in p
+
+
+# ---------- autonomy modes ----------
+MED = {"topic": TOPIC, "text": "Fiscal year rather than calendar year", "risk": "medium"}
+MED_PRECEDENT = {**MED, "basis": "report 2084 Sales Year vs Year uses the fiscal year"}
+MED_Q = {"topic": TOPIC, "text": "Fiscal year or calendar year?", "risk": "medium", "recommend": "fiscal year"}
+
+
+@pytest.mark.parametrize("m,d,kind,expected", [
+    # medium-risk assumptions
+    ("autonomous", MED, "assumption", "assume"),
+    ("balanced", MED, "assumption", "refuse"),                  # no precedent: ask instead
+    ("balanced", MED_PRECEDENT, "assumption", "assume"),
+    ("consultative", MED_PRECEDENT, "assumption", "refuse"),    # significant: always the human's call
+    # medium-risk questions with a recommendation
+    ("autonomous", MED_Q, "question", "assume"),
+    ("balanced", MED_Q, "question", "ask"),
+    ("balanced", {**MED_Q, "basis": "report 2084 uses the fiscal year"}, "question", "assume"),
+    ("consultative", MED_Q, "question", "ask"),
+    ("consultative", {**MED_Q, "recommend": ""}, "question", "refuse"),   # must carry a recommendation
+    # the same in every mode: low risk is decided, high risk is asked and never assumed
+    *[(m, {"risk": "low", "recommend": "A4"}, "question", "assume") for m in decisions.MODES],
+    *[(m, {"risk": "low"}, "assumption", "assume") for m in decisions.MODES],
+    *[(m, {"risk": "high"}, "assumption", "refuse") for m in decisions.MODES],
+    *[(m, {"risk": "high", "why": "who may see salaries"}, "question", "ask") for m in decisions.MODES],
+])
+def test_triage_by_mode(m, d, kind, expected):
+    assert decisions.triage(d, kind, m)[0] == expected
+
+
+def _user(name, mode=None):
+    from app import auth
+    uid = auth.create_user(name, "a-long-password", "member", name.title())
+    if mode:
+        decisions.set_user_mode(uid, mode)
+    return uid
+
+
+def test_mode_follows_the_human_who_last_wrote_to_the_manager(team):
+    m = team["manager"]
+    _user("alex", "consultative")
+    _user("sam", "balanced")
+    _user("kim")                                                 # no setting: the site default
+    assert decisions.mode() == decisions.default_mode() == "autonomous"
+    db.add_message(m, "user", "Build a stock ageing report", user="Alex")
+    assert decisions.mode() == "consultative"
+    db.add_message(m, "user", "And by brand please", user="Sam")
+    assert decisions.mode() == "balanced"
+    db.add_message(team["sql_dev"], "user", "TASK #1", task_id=1)  # team tasks don't change it
+    assert decisions.mode() == "balanced"
+    db.add_message(m, "user", "Thanks", user="Kim")
+    assert decisions.mode() == "autonomous"
+
+
+def test_unknown_mode_is_refused(team):
+    uid = _user("alex")
+    with pytest.raises(decisions.DecisionError):
+        decisions.set_user_mode(uid, "yolo")
+
+
+def test_consultative_asks_medium_risk_instead_of_assuming(team):
+    m = team["manager"]
+    _user("alex", "consultative")
+    db.add_message(m, "user", "Build a stock ageing report", user="Alex")
+    route(m, block("assumption", MED_PRECEDENT))
+    assert open_rows("assumption") == []
+    route(m, block("question", MED_Q))
+    (q,) = open_rows("question")
+    assert q["blocking"] == 0 and q["recommend"] == "fiscal year"   # asked, but work continues on the recommendation
+    assert "Consultative" in decisions.manager_context()
+
+
+def test_balanced_decides_with_precedent_and_asks_without(team):
+    m = team["manager"]
+    _user("sam", "balanced")
+    db.add_message(m, "user", "Build a stock ageing report", user="Sam")
+    route(m, block("assumption", MED_PRECEDENT))
+    assert len(open_rows("assumption")) == 1
+    route(m, block("assumption", {**MED, "text": "Group by brand, then by item category"}))
+    assert len(open_rows("assumption")) == 1                     # no precedent: refused
+    route(m, block("question", MED_Q))
+    assert len(open_rows("question")) == 1
+
+
+def test_team_member_assumption_refused_by_the_mode_goes_to_the_manager(team):
+    m = team["manager"]
+    _user("alex", "consultative")
+    db.add_message(m, "user", "Build a stock ageing report", user="Alex")
+    route(team["sql_dev"], block("assumption", MED_PRECEDENT))
+    assert open_rows("assumption") == []
+    notes = db.take_notes(m)
+    assert notes and "Fiscal year rather than calendar year" in notes[0] and "Consultative" in notes[0]
+
+
+@pytest.mark.parametrize("mode", list(decisions.MODES))
+def test_question_cap_depends_on_the_mode(team, mode):
+    m = team["manager"]
+    _user("alex", mode)
+    db.add_message(m, "user", "Build it", user="Alex")
+    topics = ["consignment stock", "companies in scope", "cost price visibility", "stock in transit",
+              "returns handling", "intercompany transfers", "blocked items", "negative stock", "samples"]
+    for t in topics:
+        route(m, block("question", {"topic": TOPIC, "text": f"What should we do about {t}?", "risk": "high",
+                                    "why": "nothing in the reports or data settles it"}))
+    assert len(open_rows("question")) == decisions.MODES[mode]["max_open"]
+
+
+def test_mode_lines_for_manager_and_team(team):
+    for k, spec in decisions.MODES.items():
+        assert spec["label"] in decisions.mode_line(True, k) and spec["manager"] in decisions.mode_line(True, k)
+        assert spec["team"] in decisions.mode_line(False, k)
+
+
+def test_manager_prompt_points_to_the_mode_once(team):
+    p = db.one("select system_prompt from agents where key='manager'")["system_prompt"]
+    assert p.count("AUTONOMY MODE at the top") == 1
