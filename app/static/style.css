@@ -82,7 +82,24 @@ pre.diff{background:#0b0e13;border:1px solid var(--line);border-radius:8px;paddi
 @keyframes b{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
 button:hover,.btn:hover{filter:brightness(1.1)}button:focus-visible,.btn:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 textarea:focus,input:focus,select:focus{outline:none;border-color:var(--acc)}
+/* chat page: always exactly one window tall; only the messages (and, if needed, the side column) scroll */
+main:has(.chatwrap){height:100vh;overflow:hidden;padding-bottom:20px}
+.chatwrap{height:100%}
+.chat,#msgs{min-height:0}
+.side{min-height:0;overflow-y:auto;gap:10px;scrollbar-width:thin}
+.side .card{padding:12px 13px;margin:0}
+.side-h{font-weight:600;font-size:13px;margin-bottom:8px}
+.side-note{font-size:12px;margin-top:6px;line-height:1.4}
+.stats .kv{padding:2px 0;font-size:12.5px}
+.seg{display:flex;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:3px;gap:3px}
+.seg button{flex:1;background:transparent;color:var(--mute);padding:6px 4px;font-size:12.5px;border-radius:6px}
+.seg button.on{background:var(--acc);color:#fff}
+.seg button:not(.on):hover{background:var(--panel);color:var(--text)}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.actions form{margin:0}.actions button,.actions .btn{width:100%;padding:7px 6px;font-size:12.5px;text-align:center}
 #msgs{-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 18px);mask-image:linear-gradient(to bottom,transparent 0,#000 18px);padding-top:14px}
+nav{padding:14px 12px 12px;scrollbar-width:thin}nav h1{margin-bottom:10px}
+nav a.item{padding:4px 9px;font-size:13.5px}nav .sec{margin:10px 8px 3px}
 /* general fixes */
 .role{color:var(--mute)}
 .pill{white-space:nowrap;align-self:flex-start;flex:none}
