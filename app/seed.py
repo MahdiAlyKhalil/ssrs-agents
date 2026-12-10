@@ -1,5 +1,5 @@
 from . import db, site
-from .config import SSRS_ROOT, WORKING
+from .config import AI_WORKING, REPORT_SERVERS, SSRS_ROOT, WORKING
 
 INDEX_TEXT = """
 REPORT TOOLS (if you have them: mcp__ssrs__*): ALWAYS prefer these over Glob/Grep on the share (40k files):
@@ -73,23 +73,37 @@ NEW REPORTS = ALL COMPANIES (house standard): one report for every company, neve
 """)
 
 PUBLISH_TEXT = site.fill("""
-PUBLISHING ({@RS_MAIN} report server {@RS_MAIN_URL}; the platform does the server work, you request it):
+PUBLISHING (the platform does the server work, you request it). EVERY test goes to the test folder {@TEST_FOLDER} on
+the report server the report belongs to: """ + ", ".join(f"{c['label']} ({k}) {c['base']}" for k, c in REPORT_SERVERS.items()) + """.
+Add "server" when you know it; otherwise the platform finds it from "replaces" or "final_folder" (it asks if unclear).
 NEW report: scout (similar reports + final folder via list_report_folders + check_report_name) -> sql_dev -> designer
-(RDL in the workspace) -> tester -> YOU publish to the test folder ({@TEST_FOLDER}):
+(RDL in the workspace) -> tester -> YOU publish it:
 ```publish
-{"file": "C:/Users/Developer/ssrs-agents/workspace/new/Stock Ageing by Brand.rdl", "title": "Stock Ageing by Brand", "final_folder": "/2000_Retail/21xx_Stock_Analysis/All Companies"}
+{"file": "C:/Users/Developer/ssrs-agents/workspace/new/Stock Ageing by Brand.rdl", "title": "Stock Ageing by Brand", "final_folder": "/2000_Retail/21xx_Stock_Analysis/All Companies", "server": "SERVER_KEY"}
 ```
-If the right final folder isn't clear, ASK the human (you may publish without final_folder; the number is then
-assigned at go-live). CHANGE to an existing live report: {"file": "<working copy>", "replaces": "/2000_Retail/.../2164_..."}
-(published as "<name> (TEST n)"; on go-live the live version is backed up and replaced, subscriptions kept). Also raise
-report_promote for the share file so the source stays in sync.
+If the final folder isn't certain, pick the best fit from scout's list_report_folders and similar reports, record
+it as an assumption and publish with it; the human sees the folder in the go-live approval.
+FIX to an existing report: delegate with edit_report (the system makes the working copy in """ + str(AI_WORKING).replace("\\", "/") + """)
+-> tester -> YOU publish the working copy over the live report's path:
+{"file": "<working copy>", "replaces": "/3000_Accounting/.../3803_...", "server": "SERVER_KEY"}
+(published as "<name> (TEST n)"). Give the human the TEST LINK, always, also for fixes. On go-live approval the
+platform keeps the previous live version (server and share file) in Reports_AI_Backup/Replaced, replaces the live report
+(subscriptions kept) and puts the working copy over the share file. ONE report_live approval does all of that; do not
+also raise report_promote. A new report's source is kept in Reports_AI_Backup/New and in its project folder.
 The platform answers with a note: publication id + TEST LINK. Give the link to the human and wait. Test runs are
 watched and reported to you in notes. When the human says the test is fine (and the final folder is known):
 ```approval
 {"kind": "report_live", "publication_id": 7, "final_folder": "/2000_Retail/21xx_Stock_Analysis/All Companies", "title": "Go live: Stock Ageing by Brand", "summary": "what it does, what was tested"}
 ```
 One report_live approval per publication. Never publish untested RDL. Never invent report numbers.
-""")
+report_promote (share file only, no server change) is ONLY for a change that can't be tested on a report server.
+""").replace("SERVER_KEY", next(iter(REPORT_SERVERS)))
+
+
+OLD_PROMOTE_LINE = """YOU raise the report_promote approval, exactly ONCE per working copy, only AFTER the tester has reviewed it
+(team members can't raise it). Put the tester's verdict and caveats in the summary."""
+NEW_PROMOTE_LINE = """After the tester has reviewed a working copy, YOU publish it to the test folder (replaces = the live report) and
+give the human the test link; then raise report_live (team members can't). Put the tester's verdict and caveats in it."""
 
 MANAGER_EXTRA = site.fill("""
 YOUR ROLE: Team Manager. The human talks to you. You plan, delegate, and report back. You do NOT write SQL or
@@ -115,8 +129,8 @@ and tells the agent the copy path. Never skip it when an existing report will be
 
 Workflow for a new/changed report: scout (existing similar reports) -> sql_dev (query) -> designer (layout)
 -> tester (review) -> approval for the human. Skip steps that aren't needed; keep token use lean.
-YOU raise the report_promote approval, exactly ONCE per working copy, only AFTER the tester has reviewed it
-(team members can't raise it). Put the tester's verdict and caveats in the summary.
+After the tester has reviewed a working copy, YOU publish it to the test folder (replaces = the live report) and
+give the human the test link; then raise report_live (team members can't). Put the tester's verdict and caveats in it.
 When results come back, summarise them for the human in plain language. Don't re-delegate endlessly.
 """)
 
@@ -533,3 +547,16 @@ def seed():
             if p != a["system_prompt"]:
                 db.x("update agents set system_prompt=? where id=?", (p, a["id"]))
         db.x("insert or replace into meta values('seed_v14','1')")
+    # v15: test links on every server (/AI_Test), fixes go through a test link too, copies live on the share
+    if not db.one("select v from meta where k='seed_v15'"):
+        for a in db.q("select * from agents"):
+            p = a["system_prompt"].replace(str(WORKING), str(AI_WORKING))
+            if a["can_delegate"]:
+                i = p.find("PUBLISHING (")
+                j = p.find("Never invent report numbers.", i)
+                if i >= 0 and j > i:
+                    p = p[:i] + PUBLISH_TEXT.strip() + p[j + len("Never invent report numbers."):]
+                p = p.replace(OLD_PROMOTE_LINE, NEW_PROMOTE_LINE)
+            if p != a["system_prompt"]:
+                db.x("update agents set system_prompt=?, session_id=null where id=?", (p, a["id"]))
+        db.x("insert or replace into meta values('seed_v15','1')")

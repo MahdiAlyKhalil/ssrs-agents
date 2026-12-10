@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = Path(tempfile.mkdtemp(prefix="ssrs-agents-tests-"))
 os.environ["SSRS_AGENTS_SETTINGS"] = str(ROOT / "settings.example.json")
 os.environ["SSRS_AGENTS_RUNTIME"] = str(RUNTIME)
+os.environ["SSRS_ROOT"] = str(RUNTIME / "share")           # the report share (Reports_AI_Backup lives in it)
+(RUNTIME / "share").mkdir()
 sys.path.insert(0, str(ROOT))
 
 from app import config, db, index, publish, sqldata, ssrs, usage  # noqa: E402
@@ -80,8 +82,11 @@ class FakeSSRS:
         self.items = {test_folder: "Folder"}
         self.defs = {}
         self.calls = []
+        self.elsewhere = {}          # (server, path) -> type, for every server except the default publish server
 
     def item_type(self, server, path):
+        if server != config.PUBLISH_SERVER:
+            return self.elsewhere.get((server, path), "Unknown")
         return self.items.get(path, "Unknown")
 
     def list_children(self, server, path, recursive=False):

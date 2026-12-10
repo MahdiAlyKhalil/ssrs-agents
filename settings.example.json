@@ -1,14 +1,15 @@
 {
   "_comment": "Demo site settings (fictional). Copy to settings.json (git-ignored) and replace with your environment.",
   "ssrs_root": "D:\\Reports\\SSRS",
+  "ai_backup_dir": "Reports_AI_Backup",
   "share_map": {"drive": "", "unc": ""},
   "sql_login": "report_reader",
   "sql_servers": ["sql-main", "sql-remote"],
   "report_servers": {
     "main": {"label": "Main", "base": "http://reports.example.local", "catalog_sql": "sql-main",
-             "test_folder": "/IT/All Companies (Test)", "ds_folders": ["/Data Sources"]},
+             "test_folder": "/AI_Test", "ds_folders": ["/Data Sources"]},
     "remote": {"label": "Remote", "base": "http://reports-remote.example.local", "catalog_sql": "sql-remote",
-               "test_folder": null, "ds_folders": ["/Data Sources"]}
+               "test_folder": "/AI_Test", "ds_folders": ["/Data Sources"]}
   },
   "publish_server": "main",
   "companies": ["NORTH", "SOUTH", "EAST", "WEST", "HQ"],
@@ -35,7 +36,7 @@
     "BIG_CURRENCY": "high-denomination currency",
     "RS_MAIN": "Main",
     "RS_MAIN_URL": "http://reports.example.local",
-    "TEST_FOLDER": "/IT/All Companies (Test)",
+    "TEST_FOLDER": "/AI_Test",
     "PROC_COMPANIES": "usp_Report_UserCompanies",
     "PROC_LOCATIONS": "usp_Report_UserLocations",
     "DEV_USER": "DOMAIN\\reportdev",

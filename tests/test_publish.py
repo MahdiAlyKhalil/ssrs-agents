@@ -45,9 +45,20 @@ def test_in_test_folder(path, ok):
     assert publish._in_test(SERVER, path) is ok
 
 
-def test_server_without_test_folder_never_counts_as_test():
-    other = next(s for s, c in config.REPORT_SERVERS.items() if not c["test_folder"])
-    assert publish._in_test(other, "/anything/x") is False
+@pytest.fixture
+def no_test_folder(monkeypatch):
+    """A server whose test folder is not configured."""
+    other = next(s for s in config.REPORT_SERVERS if s != SERVER)
+    monkeypatch.setitem(config.REPORT_SERVERS, other, {**config.REPORT_SERVERS[other], "test_folder": None})
+    return other
+
+
+def test_every_server_has_a_test_folder():
+    assert all(c["test_folder"] == "/AI_Test" for c in config.REPORT_SERVERS.values())
+
+
+def test_server_without_test_folder_never_counts_as_test(no_test_folder):
+    assert publish._in_test(no_test_folder, "/anything/x") is False
 
 
 # ---------- publish_test ----------
@@ -112,17 +123,16 @@ def test_never_overwrites_an_existing_test_item(server, rdl_file):
 
 
 def test_replacement_must_target_a_live_report(server, rdl_file):
-    with pytest.raises(PublishError, match="not an existing live report"):
+    with pytest.raises(PublishError, match="(not an existing|does not exist as a) live report"):
         publish.publish_test(str(rdl_file), replaces=FINAL + "/9999_Missing")
     server.items[f"{TF}/3101_X"] = "Report"
-    with pytest.raises(PublishError, match="not an existing live report"):
+    with pytest.raises(PublishError, match="(not an existing|does not exist as a) live report"):
         publish.publish_test(str(rdl_file), replaces=f"{TF}/3101_X")       # a test item is not "live"
 
 
-def test_server_without_test_folder_refuses(server, rdl_file):
-    other = next(s for s, c in config.REPORT_SERVERS.items() if not c["test_folder"])
+def test_server_without_test_folder_refuses(server, rdl_file, no_test_folder):
     with pytest.raises(PublishError, match="no test folder"):
-        publish.publish_test(str(rdl_file), title="Sales Year vs Year by Item Category", server=other)
+        publish.publish_test(str(rdl_file), title="Sales Year vs Year by Item Category", server=no_test_folder)
 
 
 # ---------- go_live ----------
@@ -144,7 +154,7 @@ def test_go_live_backs_up_live_definition_before_replacing(server, rdl_file):
     assert order[-1][0] == "delete" and publish._in_test(SERVER, order[-1][1])   # 3. delete the TEST copy only
     backup = db.one("select live_backup from publications where id=?", (pid,))["live_backup"]
     assert open(backup, "rb").read() == b"<Report>live v1</Report>"
-    assert str(config.BACKUPS) in backup
+    assert str(config.AI_REPLACED) in backup
 
 
 @pytest.mark.parametrize("status", ["live", "removed", "failed", "publishing"])

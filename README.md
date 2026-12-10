@@ -51,13 +51,15 @@ Admins can add more agents from the UI.
 
 ## What makes it safe to point at production
 
-- **Copy first, always.** An existing report is never edited in place. The platform makes a working copy, and only a human-approved promotion replaces the original. The original is backed up first, and the promotion is refused if the original has changed since the copy was made.
+- **Copy first, always.** An existing report is never edited in place. The platform makes a working copy in `Reports_AI_Backup/Working` on the share (the only share folder agents may write), and only a human-approved go-live replaces the original. The original is backed up first, and the go-live is refused before anything changes if the original has changed since the copy was made.
+- **A test link for everything.** New reports and fixes alike are published to `/AI_Test` on the report server they belong to; the platform picks the server from the live report or the final folder.
+- **One approval, server and share.** Going live with a fix keeps the previous live version (server definition and share file) in `Reports_AI_Backup/Replaced`, replaces the live report (subscriptions kept) and puts the working copy over the share file. A new report moves to its final folder; its source is kept in `Reports_AI_Backup/New` and added to its project folder on the share (never overwriting).
 - **Hard guards, not prompts.**
   - A PreToolUse hook (`app/guard.py`) blocks any file write outside the workspace.
   - Each agent gets an explicit tool list: no shell, no web.
   - SQL goes through a SELECT-only gateway: READ UNCOMMITTED, lock and query timeouts, a row cap, always rolled back, and every query audited.
 - **Publishing is a state machine.** Agents can only request publishing; `app/publish.py` enforces the rules:
-  - test folder only, never overwriting;
+  - test folder (`/AI_Test`) only, never overwriting;
   - a validated RDL;
   - report numbers that are never reused;
   - go-live only through a human `report_live` approval, which moves the report or backs up and replaces the live one.

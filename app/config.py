@@ -14,6 +14,10 @@ DB_PATH = DATA / "app.db"
 from .site import S as SITE  # noqa: E402  (settings.json: servers, share, companies)
 
 SSRS_ROOT = os.environ.get("SSRS_ROOT", SITE["ssrs_root"])
+# On the share: the team's working copies (Working, the ONLY share folder agents may write), the previous version of
+# every report it replaced (Replaced) and a kept copy of every new report it delivered (New). Created on first use.
+AI_BACKUP = Path(os.environ.get("AI_BACKUP") or Path(SSRS_ROOT) / SITE.get("ai_backup_dir", "Reports_AI_Backup"))
+AI_WORKING, AI_REPLACED, AI_NEW = AI_BACKUP / "Working", AI_BACKUP / "Replaced", AI_BACKUP / "New"
 REPORT_EXTS = {".rdl", ".rdlc", ".rsd", ".rds"}
 
 CLAUDE_BIN = shutil.which("claude") or "claude"

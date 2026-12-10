@@ -7,7 +7,7 @@ from collections import defaultdict
 
 from . import db, knowledge, uploads
 from .config import (CLAUDE_BIN, WORKSPACE, DATA, SSRS_ROOT, MAX_PARALLEL, RUN_TIMEOUT, PYTHON, BASE, LIBRARY,
-                     BIG_RDL, TASK_MODELS)
+                     BIG_RDL, TASK_MODELS, AI_WORKING)
 
 _locks = defaultdict(asyncio.Lock)          # one run at a time per agent (keeps its session consistent)
 _sem = None
@@ -153,6 +153,7 @@ async def _once(agent, prompt, prompt_file, task_id, fresh=False, model=None, no
     env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV}
     env["AGENT_WORKSPACE"] = str(WORKSPACE)
     env["AGENT_BIG_RDL"] = str(BIG_RDL)
+    env["AGENT_EXTRA_WRITE"] = str(AI_WORKING)
     scoped = not no_tools and _scoped_read(agent, prompt)
     env.pop("AGENT_READ_SCOPE", None)
     if scoped:

@@ -605,15 +605,15 @@ def publishing(request: Request, msg: str = "", error: str = ""):
                    order by (p.status='testing') desc, p.id desc limit 100""")
     for r in rows:
         r["link"] = publish.link(r) if r["status"] in ("testing", "live") else None
-    return render(request, "publishing.html", rows=rows, msg=msg, error=error, server=REPORT_SERVERS[PUBLISH_SERVER])
+    return render(request, "publishing.html", rows=rows, msg=msg, error=error, servers=list(REPORT_SERVERS.values()))
 
 
 @app.get("/frag/publish-ready", response_class=HTMLResponse)
 def frag_publish_ready(request: Request, fresh: int = 0):
     if fresh:
         _cache.pop("ready", None)
-    r = _cached("ready", 300, publish.readiness)
-    return tpl.TemplateResponse(request, "_publish_ready.html", {"r": r})
+    rs = _cached("ready", 300, lambda: [publish.readiness(s) for s in REPORT_SERVERS])
+    return tpl.TemplateResponse(request, "_publish_ready.html", {"rs": rs})
 
 
 @app.post("/publishing/{pid}/remove")

@@ -5,13 +5,16 @@
   3. remove_test: delete only items inside the test folder.
   smoke(): after every test publish/update the test copy is run once per test parameter set (read-only, CSV).
   update_test(): replace a TEST copy with a fixed file (test folder only).
-Numbers come from numbering.py and are never reused."""
+Numbers come from numbering.py and are never reused.
+Every server's test folder is /AI_Test (settings). A report is tested on the server it belongs to.
+Share side (Reports_AI_Backup): the previous live version of a replaced report is kept in Replaced/, a new report's
+source in New/ and in its project folder; a fix's working copy (in Working/) replaces the share file at go-live."""
 import os
 import time
 from pathlib import Path
 
-from . import db, numbering, rdl, site, ssrs, sqldata
-from .config import BACKUPS, PUBLISH_SERVER, REPORT_SERVERS, WORKSPACE
+from . import db, numbering, rdl, reports, site, ssrs, sqldata
+from .config import AI_REPLACED, AI_WORKING, PUBLISH_SERVER, REPORT_SERVERS, WORKSPACE
 
 
 class PublishError(Exception):
@@ -101,10 +104,8 @@ def _map_datasources(server, summary):
 # ---------- 1. publish to the test folder ----------
 def _validate_file(file, new_report=False):
     p = Path(os.path.realpath(str(file).replace("/", os.sep)))
-    try:
-        p.relative_to(Path(os.path.realpath(WORKSPACE)))
-    except ValueError:
-        raise PublishError(f"Only files in the workspace can be published (got {file}).")
+    if not any(reports._inside(p, root) for root in (WORKSPACE, AI_WORKING)):
+        raise PublishError(f"Only files in the workspace or {AI_WORKING} can be published (got {file}).")
     if p.suffix.lower() != ".rdl" or not p.is_file():
         raise PublishError(f"Not an existing .rdl file: {p}")
     try:
@@ -124,7 +125,29 @@ def _validate_file(file, new_report=False):
     return p, summary
 
 
-def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=None, server=PUBLISH_SERVER):
+def pick_server(server=None, replaces=None, final_folder=None):
+    """The report server a publication belongs on: the one named, else the one holding the live report (`replaces`)
+    or the final folder, else the default publish server. Refuses when it can't tell."""
+    if server:
+        if server not in REPORT_SERVERS:
+            raise PublishError(f"Unknown report server '{server}'. Use one of: {', '.join(REPORT_SERVERS)}.")
+        return server
+    path, kind = (replaces, "Report") if replaces else (final_folder, "Folder") if final_folder else (None, None)
+    if not path:
+        return PUBLISH_SERVER
+    path = "/" + path.strip().strip("/")
+    hits = [s for s in REPORT_SERVERS if ssrs.item_type(s, path) == kind]
+    if len(hits) == 1:
+        return hits[0]
+    if not hits:
+        raise PublishError(f"'{path}' does not exist as a {'live report' if replaces else 'folder'} on any report server "
+                           f"({', '.join(c['label'] for c in REPORT_SERVERS.values())}).")
+    raise PublishError(f"'{path}' exists on {' and '.join(_cfg(s)['label'] for s in hits)}: say which with "
+                       f"\"server\": one of {', '.join(hits)}.")
+
+
+def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=None, server=None):
+    server = pick_server(server, replaces, final_folder)
     cfg = _cfg(server)
     tf = cfg["test_folder"]
     if not tf:
@@ -153,9 +176,10 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
                 raise PublishError(sug["error"])
             number = sug["number"]
     mapping, ds_problems = _map_datasources(server, summary)
-    pid = db.x("""insert into publications(server,file,title,number,final_folder,replaces,status,agent_id,created)
-                  values(?,?,?,?,?,?,'publishing',?,?)""",
-               (server, str(p), title, number, final_folder, replaces, agent_id, db.now()))
+    copy = reports.open_copy_for(p)
+    pid = db.x("""insert into publications(server,file,title,number,final_folder,replaces,status,agent_id,created,copy_id)
+                  values(?,?,?,?,?,?,'publishing',?,?,?)""",
+               (server, str(p), title, number, final_folder, replaces, agent_id, db.now(), copy and copy["id"]))
     if replaces:
         test_name = f"{name} (TEST {pid})"
     elif number:
@@ -270,13 +294,29 @@ def go_live(pid, final_folder=None, by=None):
         raise PublishError(f"Test item {pub['test_path']} no longer exists on the server.")
     if pub["replaces"]:
         live = pub["replaces"]
-        backup = BACKUPS / f"{time.strftime('%Y%m%d-%H%M%S')}_LIVE_{server}_{live.rsplit('/', 1)[-1]}.rdl"
+        copy = reports.get(pub["copy_id"]) if pub.get("copy_id") else None
+        if copy and copy["status"] == "open":
+            try:
+                reports.check_promotable(copy)        # refuse BEFORE touching the server if the share file can't follow
+            except reports.ReportError as e:
+                raise PublishError(f"Nothing changed: the share file can't be updated afterwards ({e}).")
+        backup = reports.stamped(AI_REPLACED, live.rsplit("/", 1)[-1], f"live on {cfg['label']} server, replaced")
         backup.write_bytes(ssrs.get_definition(server, live))                 # 1. backup live definition
         ssrs.set_definition(server, live, ssrs.get_definition(server, pub["test_path"]))   # 2. replace
         ssrs.delete(server, pub["test_path"])                                 # 3. remove test copy
         db.x("""update publications set status='live', final_path=?, moved=?, moved_by=?, live_backup=? where id=?""",
              (live, db.now(), by, str(backup), pid))
-        return f"Live report {live} replaced (subscriptions/permissions kept). Previous version backed up to {backup}."
+        msg = (f"Live report {live} replaced on {cfg['label']} (subscriptions/permissions kept). Previous version kept "
+               f"in {backup}.")
+        if copy and copy["status"] == "open":
+            try:
+                prev = reports.promote(copy["id"])                            # 4. share file follows
+                msg += f" Share file {copy['original']} updated too; its previous version is in {prev}."
+            except reports.ReportError as e:
+                msg += f" ⚠ The share file was NOT updated: {e}"
+        else:
+            msg += " The share file was not changed (no working copy is linked to this publication)."
+        return msg
     folder = "/" + (final_folder or pub["final_folder"] or "").strip().strip("/")
     if folder == "/":
         raise PublishError("No final folder given. Ask the human where the report belongs.")
@@ -297,7 +337,11 @@ def go_live(pid, final_folder=None, by=None):
     ssrs.move(server, pub["test_path"], target)
     db.x("""update publications set status='live', number=?, name=?, final_folder=?, final_path=?, moved=?, moved_by=?
             where id=?""", (number, name, folder, target, db.now(), by, pid))
-    return f"Moved to {target}. Link: {ssrs.portal_link(server, target)}"
+    try:
+        kept = reports.keep_new(pub["file"], name, folder)
+    except OSError as e:
+        kept = [f"⚠ The source file could not be copied to the share: {e}"]
+    return f"Moved to {target}. Link: {ssrs.portal_link(server, target)} " + " ".join(kept)
 
 
 def _number_fits(number, folder):

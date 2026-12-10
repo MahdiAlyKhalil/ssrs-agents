@@ -4,6 +4,7 @@
   'original changed since copy' check."""
 import hashlib
 import os
+import re
 import shutil
 import time
 import xml.etree.ElementTree as ET
@@ -11,7 +12,7 @@ import difflib
 from pathlib import Path
 
 from . import db
-from .config import SSRS_ROOT, REPORT_EXTS, WORKING, BACKUPS
+from .config import SSRS_ROOT, REPORT_EXTS, AI_WORKING, AI_REPLACED, AI_NEW, AI_BACKUP, SITE
 
 
 class ReportError(Exception):
@@ -26,12 +27,27 @@ def _sha(p):
     return h.hexdigest()
 
 
-def _inside_root(p):
+def _inside(p, root):
     try:
-        Path(os.path.realpath(p)).relative_to(Path(os.path.realpath(SSRS_ROOT)))
+        Path(os.path.realpath(p)).relative_to(Path(os.path.realpath(root)))
         return True
     except ValueError:
         return False
+
+
+def _inside_root(p):
+    return _inside(p, SSRS_ROOT)
+
+
+def stamped(folder, stem, label, suffix=".rdl"):
+    """A not-yet-existing file name in `folder`: '<stem> (<label> <date time>).rdl'."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    base = f"{stem} ({label} {time.strftime('%Y-%m-%d %H%M%S')})"
+    p, n = folder / f"{base}{suffix}", 2
+    while p.exists():
+        p, n = folder / f"{base} {n}{suffix}", n + 1
+    return p
 
 
 def ensure_readable(path):
@@ -58,12 +74,23 @@ def make_copy(original, requested_by=None):
         raise ReportError(f"File not found: {src}")
     if not _inside_root(src):
         raise ReportError(f"Outside the SSRS root, refused: {src}")
-    ts = time.strftime("%Y%m%d-%H%M%S")
-    dst = WORKING / f"{ts}_{src.name}"
+    if _inside(src, AI_BACKUP):
+        raise ReportError(f"That file is one of the team's own copies; copy the real report instead: {src}")
+    AI_WORKING.mkdir(parents=True, exist_ok=True)
+    dst = AI_WORKING / f"{src.stem} (AI copy {time.strftime('%Y-%m-%d %H%M%S')}){src.suffix}"
     shutil.copy2(src, dst)
     cid = db.x("insert into report_copies(original,working,sha_original,requested_by,created) values(?,?,?,?,?)",
                (str(src), str(dst), _sha(src), requested_by, db.now()))
     return db.one("select * from report_copies where id=?", (cid,))
+
+
+def open_copy_for(path):
+    """The open working copy stored at `path` (paths compared resolved: S:\ vs \\server\share, short vs long names)."""
+    want = os.path.normcase(os.path.realpath(path))
+    for c in db.q("select * from report_copies where status='open' order by id desc"):
+        if os.path.normcase(os.path.realpath(c["working"])) == want:
+            return c
+    return None
 
 
 def get(copy_id):
@@ -93,12 +120,64 @@ def promote(copy_id):
         raise ReportError("Unknown copy")
     check_promotable(copy)
     orig = Path(copy["original"])
-    backup = BACKUPS / f"{time.strftime('%Y%m%d-%H%M%S')}_{orig.name}"
-    shutil.copy2(orig, backup)                       # 1. backup
+    backup = stamped(AI_REPLACED, orig.stem, "previous share file, replaced", orig.suffix)
+    shutil.copy2(orig, backup)                       # 1. backup (Reports_AI_Backup/Replaced)
     shutil.copy2(copy["working"], orig)              # 2. overwrite
     db.x("update report_copies set status='promoted', backup=?, promoted=? where id=?",
          (str(backup), db.now(), copy_id))
     return str(backup)
+
+
+def project_dir(final_folder):
+    """Share folder a NEW report's source belongs in, from its report-server folder:
+    '.../All Companies' -> Reports_Analysis_All_Companies/Reports_Analysis_All_Companies,
+    '.../<CO>' -> Reports_Analysis_<CO>/Reports_Analysis_<CO> (or the single-folder variant). None if unclear."""
+    parts = [x.strip() for x in (final_folder or "").strip("/").split("/") if x.strip()]
+    if any(x.lower() == "all companies" for x in parts):
+        code = "All_Companies"
+    else:
+        cos = {c.upper() for c in SITE.get("companies", [])}
+        hits = [x.upper() for x in parts if x.upper() in cos]
+        if not hits:
+            return None
+        code = hits[-1]
+    root = Path(SSRS_ROOT)
+    pat = re.compile(rf"^Reports?_Analysis_{re.escape(code)}$", re.I)
+    try:
+        dirs = [d for d in root.iterdir() if d.is_dir() and pat.match(d.name)]
+    except OSError:
+        return None
+    if not dirs:
+        return None
+    d = sorted(dirs, key=lambda d: (not d.name.lower().startswith("reports_"), d.name))[0]
+    inner = d / d.name
+    return inner if inner.is_dir() else d
+
+
+def keep_new(file, name, final_folder):
+    """After a NEW report went live: keep its source in Reports_AI_Backup/New and put it in its project folder on
+    the share (never overwriting). Returns plain-English notes."""
+    src = Path(file)
+    notes = []
+    if not src.is_file():
+        return [f"The source file {src} is gone, so it was not copied to the share."]
+    AI_NEW.mkdir(parents=True, exist_ok=True)
+    kept = AI_NEW / f"{name}{src.suffix}"
+    if kept.exists():
+        kept = stamped(AI_NEW, name, "kept", src.suffix)
+    shutil.copy2(src, kept)
+    notes.append(f"Source kept in {kept}.")
+    proj = project_dir(final_folder)
+    if not proj:
+        notes.append(f"No project folder on the share matches {final_folder}; copy it there by hand if it needs one.")
+        return notes
+    target = proj / f"{name}{src.suffix}"
+    if target.exists():
+        notes.append(f"{target} already exists, so it was NOT overwritten; compare and copy by hand.")
+    else:
+        shutil.copy2(src, target)
+        notes.append(f"Added to the project folder: {target} (add it to the .rptproj in Visual Studio if you use it).")
+    return notes
 
 
 def discard(copy_id):

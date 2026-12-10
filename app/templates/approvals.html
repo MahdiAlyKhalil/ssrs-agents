@@ -31,7 +31,7 @@
     <details style="margin:8px 0"><summary>Show diff (original → working copy)</summary>
       <pre class="diff" hx-get="/approvals/{{ r.id }}/diff" hx-trigger="load once" hx-swap="innerHTML">loading…</pre></details>
   {% endif %}
-  {% if r.kind=='report_live' %}<div class="role">See <a href="/publishing">Publishing</a> for the test link and test runs. Approving makes the change on the report server.</div>{% endif %}
+  {% if r.kind=='report_live' %}<div class="role">See <a href="/publishing">Publishing</a> for the test link and test runs. Approving makes the change on the report server (for a fix, the share file is updated too); the previous version is kept in Reports_AI_Backup/Replaced.</div>{% endif %}
   {% if r.decided_by %}<div class="role">Decided by {{ r.decided_by }} · {{ r.decided|clock }}</div>{% endif %}
   {% if r.status=='pending' and can('approver') %}
   <form method="post" action="/approvals/{{ r.id }}/decide" style="display:flex;gap:8px;align-items:center">

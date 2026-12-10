@@ -161,7 +161,7 @@ async def _delegate(manager, items, depth):
                 instr += (f"\n\n--- SYSTEM ---\nWorking copy #{c['id']} created. EDIT ONLY: {c['working']}\n"
                           f"Original (read-only, never touch): {c['original']}\n"
                           f"When done, report back to the manager. Do NOT raise an approval yourself: the manager has "
-                          f"the copy tested and then asks the human (report_promote, copy_id {c['id']}).")
+                          f"the copy tested, publishes it to the test folder and then asks the human.")
                 db.add_message(manager["id"], "system", f"📄 Copy #{c['id']} made of {c['original']} → {c['working']}")
             except reports.ReportError as e:
                 db.add_message(manager["id"], "system", f"Delegation to {target['name']} blocked: {e}")
@@ -223,7 +223,7 @@ async def _publish(agent, d):
             r = await asyncio.to_thread(publish.update_test, int(upd), d.get("file", ""))
         else:
             r = await asyncio.to_thread(publish.publish_test, d.get("file", ""), d.get("title"), d.get("final_folder"),
-                                        d.get("replaces"), agent["id"])
+                                        d.get("replaces"), agent["id"], d.get("server"))
     except Exception as e:
         db.note(agent["id"], f"❌ Publish to test folder refused/failed: {e}")
         return

@@ -12,6 +12,8 @@ except Exception:
 
 ws = Path(os.environ.get("AGENT_WORKSPACE", "")).resolve()
 backups = ws / "backups"
+# other folders agents may write in (the team's working-copy folder on the share), os.pathsep-separated
+extra = [Path(os.path.realpath(x)) for x in os.environ.get("AGENT_EXTRA_WRITE", "").split(os.pathsep) if x.strip()]
 ti = ev.get("tool_input") or {}
 target = ti.get("file_path") or ti.get("notebook_path") or ti.get("path")
 if not target:
@@ -53,9 +55,10 @@ if ev.get("tool_name") == "Read":
     sys.exit(0)
 
 
-if inside(p, backups) or not inside(p, ws):
+if inside(p, backups) or not (inside(p, ws) or any(inside(p, e) for e in extra)):
+    where = " or ".join([str(ws)] + [str(e) for e in extra])
     sys.stderr.write(
-        f"BLOCKED: you may only write inside {ws} (not backups, not the SSRS share). "
+        f"BLOCKED: you may only write inside {where} (not backups, not the rest of the SSRS share). "
         "Edit the working copy the system made for you; ask the human to approve promotion.")
     sys.exit(2)
 sys.exit(0)

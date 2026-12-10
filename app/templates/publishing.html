@@ -1,8 +1,10 @@
 {% extends "base.html" %}{% block body %}
 <h2>Publishing</h2>
-<div class="sub">Finished reports are published to the <b>test folder</b> on {{ server.label }} ({{ server.base }}) with a link to try them.
-  Test runs are watched (every 10 min). Going live is an approval: the report moves to its final folder with a number that has never been used,
-  or, for a changed report, the live version is backed up and then replaced.</div>
+<div class="sub">Every report, new or fixed, is first published to the <b>test folder</b> on the server it belongs to
+  ({% for s in servers %}{{ s.label }} <b>{{ s.test_folder }}</b>{% if not loop.last %}, {% endif %}{% endfor %}) with a link to try it.
+  Test runs are watched (every 10 min). Going live is an approval: a new report moves to its final folder with a number that has never
+  been used; a fixed report replaces the live one. The previous version is kept in <b>Reports_AI_Backup/Replaced</b> on the share,
+  and the share file is updated too. New reports' sources are kept in <b>Reports_AI_Backup/New</b> and their project folder.</div>
 {% if msg %}<div class="note">{{ msg }}</div>{% endif %}{% if error %}<div class="err">{{ error }}</div>{% endif %}
 <div class="card" id="ready" style="margin-bottom:14px" hx-get="/frag/publish-ready" hx-trigger="load" hx-swap="innerHTML"><div class="role">Checking report server access…</div></div>
 {% if can('approver') %}<form method="post" action="/publishing/watch" style="margin:-4px 0 12px"><button class="ghost">↻ Check test runs now</button></form>{% endif %}

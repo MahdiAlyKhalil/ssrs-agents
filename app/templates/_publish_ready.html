@@ -1,9 +1,11 @@
-<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3>Report server access · {{ r.label }}</h3>
+<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><h3>Report server access</h3>
   <a class="role" href="#" hx-get="/frag/publish-ready?fresh=1" hx-target="#ready" hx-swap="innerHTML">↻ re-check</a></div>
-<div class="kv"><span>Account</span><b>{{ r.account }}</b></div>
-<div class="kv"><span>Test folder</span><b><a href="{{ r.folder_link }}" target="_blank" rel="noopener">{{ r.test_folder }}</a></b></div>
-<div class="kv"><span>Permissions there</span><b>{{ r.permissions|join(', ') or '—' }}</b></div>
-{% if r.can_publish %}<div style="color:var(--ok);margin-top:6px">✔ Can publish to the test folder{% if not r.can_move_out %} · ⚠ can't move items out (needs Delete + Update Properties){% endif %}</div>
-{% else %}<div class="err" style="margin-top:6px">⚠ This account can't publish yet. Ask the report server admin to give <b>{{ r.account }}</b> the
-  <b>Publisher</b> role on <b>{{ r.test_folder }}</b> and on the destination folders (e.g. each area's <i>All Companies</i> folder) on {{ r.label }}.
-  {% if r.error %}<div class="role">{{ r.error }}</div>{% endif %}</div>{% endif %}
+<div class="kv"><span>Account</span><b>{{ rs[0].account if rs else '' }}</b></div>
+{% for r in rs %}
+<div class="kv"><span>{{ r.label }} test folder</span><b>{% if r.test_folder %}<a href="{{ r.folder_link }}" target="_blank" rel="noopener">{{ r.test_folder }}</a>
+  · {% if r.can_publish %}<span style="color:var(--ok)">✔ can publish</span>{% if not r.can_move_out %} · <span style="color:var(--warn)">⚠ can't move items out</span>{% endif %}
+  {% else %}<span style="color:var(--bad)" title="{{ r.error or (r.permissions|join(', ')) }}">⚠ can't publish</span>{% endif %}{% else %}not set{% endif %}</b></div>
+{% endfor %}
+{% for r in rs if r.test_folder and not r.can_publish %}<div class="err" style="margin-top:6px">⚠ Ask the {{ r.label }} report server admin to give
+  <b>{{ r.account }}</b> the <b>Publisher</b> role on <b>{{ r.test_folder }}</b> and on the destination folders.
+  {% if r.error %}<div class="role">{{ r.error }}</div>{% endif %}</div>{% endfor %}
