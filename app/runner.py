@@ -5,7 +5,7 @@ import json
 import os
 from collections import defaultdict
 
-from . import db, knowledge
+from . import db, knowledge, uploads
 from .config import (CLAUDE_BIN, WORKSPACE, DATA, SSRS_ROOT, MAX_PARALLEL, RUN_TIMEOUT, PYTHON, BASE, LIBRARY,
                      BIG_RDL, TASK_MODELS)
 
@@ -52,15 +52,23 @@ def _mcp_file(agent, index_tools, sql_tools):
     return p
 
 
-def _build_cmd(agent, prompt_file, fresh=False, model=None, no_tools=False):
+def _scoped_read(agent, prompt):
+    """An agent without Read gets it for this run only when the prompt carries screenshots (guard confines it)."""
+    tools = [t.strip() for t in (agent["tools"] or "").split(",")]
+    return "Read" not in tools and uploads.mentions(prompt)
+
+
+def _build_cmd(agent, prompt_file, fresh=False, model=None, no_tools=False, read_scope=False):
     cmd = [CLAUDE_BIN, "-p", "--output-format", "stream-json", "--verbose",
            "--model", model or agent["model"],
            "--append-system-prompt-file", str(prompt_file),
            "--settings", str(_settings_file()),
-           "--add-dir", SSRS_ROOT, "--add-dir", str(LIBRARY)]
+           "--add-dir", SSRS_ROOT, "--add-dir", str(LIBRARY), "--add-dir", str(uploads.UPLOADS)]
     if no_tools:
         return cmd + ["--tools", ""]
     tools = [t.strip() for t in agent["tools"].split(",") if t.strip()]
+    if read_scope and "Read" not in tools:
+        tools.append("Read")
     builtins = [t for t in tools if t not in ("ReportIndex", "SqlReadOnly")]
     # --tools = the ONLY built-in tools that exist for this agent ("" = none). This also removes the
     # built-in Agent/Task sub-agent tool so the manager can't bypass the team.
@@ -108,13 +116,15 @@ async def run_agent(agent_id, prompt, task_id=None, fresh=False, model=None, no_
 
 
 def _history(agent_id, limit=60):
-    rows = db.q("""select * from (select id, role, content, user from messages where agent_id=? and task_id is null
+    rows = db.q("""select * from (select id, role, content, user, attachments from messages where agent_id=? and task_id is null
                    and role in ('user','assistant','system') order by id desc limit ?) order by id""", (agent_id, limit))
     out = []
     for r in rows:
         c = r["content"]
         if r["role"] == "system" and len(c) > 400:
             c = c[:400] + " …"
+        if r.get("attachments"):
+            c += uploads.prompt_note(json.loads(r["attachments"]))
         out.append(f"{(r['user'] or r['role']).upper()}: {c[:2500]}")
     return "\n\n".join(out)
 
@@ -143,12 +153,16 @@ async def _once(agent, prompt, prompt_file, task_id, fresh=False, model=None, no
     env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV}
     env["AGENT_WORKSPACE"] = str(WORKSPACE)
     env["AGENT_BIG_RDL"] = str(BIG_RDL)
+    scoped = not no_tools and _scoped_read(agent, prompt)
+    env.pop("AGENT_READ_SCOPE", None)
+    if scoped:
+        env["AGENT_READ_SCOPE"] = str(uploads.UPLOADS)
     _set(aid, "working", "starting")
     final, is_err, usage_logged = "", False, False
     ctx_last = 0
     try:
         proc = await asyncio.create_subprocess_exec(
-            *_build_cmd(agent, prompt_file, fresh, model, no_tools), cwd=str(WORKSPACE), env=env, limit=1 << 25,
+            *_build_cmd(agent, prompt_file, fresh, model, no_tools, scoped), cwd=str(WORKSPACE), env=env, limit=1 << 25,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     except Exception as e:
         return f"Could not start Claude CLI: {e}", True

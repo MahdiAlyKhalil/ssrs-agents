@@ -3,11 +3,17 @@
   <div class="chat">
     <h2>{{ agent.emoji }} {{ agent.name }} <span class="role" style="font-size:14px;color:var(--mute)">— {{ agent.title }}</span></h2>
     <div id="msgs" hx-get="/agents/{{ agent.id }}/messages" hx-trigger="load, every 2s" hx-swap="innerHTML"></div>
-    {% if can('member') %}<form class="send" hx-post="/agents/{{ agent.id }}/send" hx-target="#msgs" hx-swap="innerHTML"
-          hx-on::after-request="this.reset(); stick=true">
-      <textarea name="text" placeholder="Message {{ agent.name }}…  (Ctrl+Enter to send)" required
-        onkeydown="if(event.ctrlKey&&event.key==='Enter'){this.form.requestSubmit()}"></textarea>
-      <button>Send</button>
+    {% if can('member') %}<form class="send" id="sendform" hx-post="/agents/{{ agent.id }}/send" hx-target="#msgs" hx-swap="innerHTML"
+          hx-encoding="multipart/form-data" hx-on::before-request="if(!canSend()) event.preventDefault()"
+          hx-on::after-request="this.reset(); clearShots(); stick=true">
+      <div class="tray" id="tray" hidden></div>
+      <div class="compose">
+        <label class="clip" title="Attach screenshots (PNG, JPG, GIF, WebP · up to 4, 5 MB each). You can also paste with Ctrl+V or drop them here.">📎
+          <input type="file" name="files" id="shots" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label>
+        <textarea name="text" id="msgtext" placeholder="Message {{ agent.name }}…  (Ctrl+Enter to send · paste or drop screenshots)"
+          onkeydown="if(event.ctrlKey&&event.key==='Enter'){this.form.requestSubmit()}"></textarea>
+        <button>Send</button>
+      </div>
     </form>{% else %}<div class="note">Read-only access (viewer).</div>{% endif %}
   </div>
   <div class="side">
@@ -44,5 +50,54 @@
 var stick=true; const box=document.getElementById('msgs');
 box.addEventListener('scroll',()=>{stick = box.scrollTop+box.clientHeight >= box.scrollHeight-40});
 document.body.addEventListener('htmx:afterSwap',e=>{ if(e.target===box && stick) box.scrollTop=box.scrollHeight });
+box.addEventListener('load',e=>{ if(stick && e.target.tagName==='IMG') box.scrollTop=box.scrollHeight }, true);  // images grow the chat after the swap
+
+// screenshots: 📎 button, Ctrl+V and drag-and-drop all feed one list that is mirrored into the file input
+const MAXN=4, MAXB=5*1024*1024, OK=['image/png','image/jpeg','image/gif','image/webp'];
+let shots=[];
+const input=document.getElementById('shots'), tray=document.getElementById('tray'), txt=document.getElementById('msgtext');
+function syncShots(){
+  if(!input) return;
+  const dt=new DataTransfer(); shots.forEach(f=>dt.items.add(f)); input.files=dt.files;
+  tray.innerHTML=''; tray.hidden=!shots.length;
+  shots.forEach((f,i)=>{
+    const d=document.createElement('div'); d.className='shot'; d.title=f.name||'screenshot';
+    const im=document.createElement('img'); im.src=URL.createObjectURL(f); im.onload=()=>URL.revokeObjectURL(im.src);
+    const x=document.createElement('button'); x.type='button'; x.textContent='×'; x.title='Remove';
+    x.onclick=()=>{shots.splice(i,1); syncShots()};
+    d.append(im,x); tray.append(d);
+  });
+}
+function addShots(list){
+  const bad=[];
+  for(const f of list){
+    if(!OK.includes(f.type)) {bad.push((f.name||'file')+': not an image'); continue}
+    if(f.size>MAXB) {bad.push((f.name||'image')+': over 5 MB'); continue}
+    if(shots.length>=MAXN) {bad.push('at most '+MAXN+' screenshots per message'); break}
+    shots.push(f);
+  }
+  syncShots();
+  if(bad.length) { tray.hidden=false; const s=document.createElement('span'); s.className='trayerr'; s.textContent=bad.join(' · '); tray.append(s) }
+}
+function clearShots(){ shots=[]; syncShots() }
+function canSend(){ return (txt && txt.value.trim()) || shots.length }
+if(input){
+  input.addEventListener('change',()=>{ const l=[...input.files]; addShots(l.filter(f=>!shots.includes(f))) });
+  txt.addEventListener('paste',e=>{
+    const fs=[...(e.clipboardData||{}).items||[]].filter(it=>it.kind==='file').map(it=>it.getAsFile()).filter(Boolean);
+    if(fs.length){ e.preventDefault(); addShots(fs) }
+  });
+  const zone=document.querySelector('.chat');
+  zone.addEventListener('dragover',e=>{ if([...e.dataTransfer.types].includes('Files')){e.preventDefault(); zone.classList.add('drop')} });
+  zone.addEventListener('dragleave',e=>{ if(!zone.contains(e.relatedTarget)) zone.classList.remove('drop') });
+  zone.addEventListener('drop',e=>{ zone.classList.remove('drop'); if(e.dataTransfer.files.length){e.preventDefault(); addShots([...e.dataTransfer.files])} });
+}
+// click a screenshot in the chat: view it large; click or Esc to close
+const lb=document.createElement('div'); lb.className='lightbox'; lb.hidden=true; document.body.append(lb);
+box.addEventListener('click',e=>{ const im=e.target.closest('.att img'); if(!im) return;
+  lb.innerHTML=''; const big=document.createElement('img'); big.src=im.src; const a=document.createElement('a');
+  a.href=im.src; a.target='_blank'; a.textContent='Open full size ↗'; lb.append(big,a); lb.hidden=false });
+lb.addEventListener('click',e=>{ if(e.target.tagName!=='A') lb.hidden=true });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') lb.hidden=true });
 </script>
 {% endblock %}

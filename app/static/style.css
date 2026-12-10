@@ -111,4 +111,25 @@ textarea.grow{field-sizing:content;min-height:54px;max-height:420px;margin-top:6
 details.edit summary{cursor:pointer;color:var(--mute);font-size:12.5px}
 details summary{cursor:pointer}
 main>h3{margin:22px 0 4px}main>h3+.sub{margin-bottom:12px}
+/* screenshots in chat */
+[hidden]{display:none!important}
+form.send{display:block}
+.compose{display:flex;gap:8px;align-items:stretch}
+.clip{margin:0;display:flex;align-items:center;justify-content:center;width:40px;flex:none;cursor:pointer;font-size:17px;
+  background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--text)}
+.clip:hover{border-color:var(--acc)}
+.tray{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.shot{position:relative;width:76px;height:56px;border-radius:7px;overflow:hidden;border:1px solid var(--line);background:#0b0e13}
+.shot img{width:100%;height:100%;object-fit:cover;display:block}
+.shot button{position:absolute;top:2px;right:2px;width:20px;height:20px;padding:0;border-radius:50%;font-size:13px;line-height:20px;
+  background:rgba(0,0,0,.65);color:#fff}
+.trayerr{color:var(--bad);font-size:12px}
+.chat.drop #msgs{outline:2px dashed var(--acc);outline-offset:-4px;border-radius:10px}
+.att{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;white-space:normal}
+.att img{max-width:220px;max-height:150px;border-radius:7px;border:1px solid rgba(255,255,255,.15);cursor:zoom-in;display:block;background:#0b0e13}
+.att .gone{font-size:12px;color:var(--mute);font-style:italic}
+.lightbox{position:fixed;inset:0;background:rgba(5,7,10,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:10px;z-index:50;cursor:zoom-out;padding:24px}
+.lightbox img{max-width:100%;max-height:calc(100% - 40px);border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.lightbox a{font-size:13px}
 .note{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;color:var(--mute);font-size:12.5px}

@@ -5,13 +5,13 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, PlainTextResponse
+from fastapi import FastAPI, File, Form, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, db, decisions, index, knowledge, markdown, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, usage
+from . import auth, db, decisions, index, knowledge, markdown, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, uploads, usage
 from .config import (SSRS_ROOT, HOST, PORT, MAX_PARALLEL, WATCH_EVERY, REPORT_SERVERS, PUBLISH_SERVER, RETRO_DAYS,
                      CONDENSE_AT, LIBRARY, LIBRARY_SRC, LIBRARY_LOCAL, SQL_SERVERS, SITE)
 
@@ -73,6 +73,7 @@ async def _nightly():
         lt = time.localtime()
         if lt.tm_hour == NIGHTLY_HOUR and last_day != lt.tm_yday:
             last_day = lt.tm_yday
+            uploads.cleanup()
             await _index_then_usage()
 
 
@@ -108,6 +109,7 @@ async def _startup():
     db.init()
     site.render_library([LIBRARY_SRC, LIBRARY_LOCAL], LIBRARY)    # library/ with site tokens filled -> data/library
     seed.seed()
+    uploads.cleanup()                # screenshots older than UPLOAD_DAYS
     index.init()
     usage.init()
     if index.needs_rebuild():        # first run, interrupted build, or parser upgraded
@@ -324,14 +326,40 @@ async def continue_held(request: Request, aid: int):
 
 
 @app.post("/agents/{aid}/send", response_class=HTMLResponse)
-async def send(request: Request, aid: int, text: str = Form(...)):
+async def send(request: Request, aid: int, text: str = Form(""), files: list[UploadFile] = File(default=[])):
     text = text.strip()
-    if text:
-        who = request.state.user
+    who = request.state.user
+    name = who["display"] or who["username"]
+    saved, refused = [], []
+    for f in files:
+        if f is None or not f.filename:      # the empty file field the browser sends with no file chosen
+            continue
+        if len(saved) >= uploads.MAX_FILES:
+            refused.append(f"{f.filename[:80]}: at most {uploads.MAX_FILES} screenshots per message")
+            continue
+        stored, why = uploads.save(await f.read(uploads.MAX_BYTES + 1), f.filename)
+        if stored:
+            saved.append(stored)
+        else:
+            refused.append(why)
+    if refused:
+        db.add_message(aid, "system", "📎 Not attached: " + "; ".join(refused))
+    if text or saved:
         orchestrator.drop_held(aid)   # a new instruction replaces any paused step (the manager decides afresh)
-        db.add_message(aid, "user", text, user=who["display"] or who["username"])
-        orchestrator.spawn(orchestrator.dispatch(aid, f"[{who['display'] or who['username']}]: {text}", 0))
+        db.add_message(aid, "user", text, user=name, attachments=saved)
+        body = text or "(no text, see the screenshot)"
+        orchestrator.spawn(orchestrator.dispatch(aid, f"[{name}]: {body}" + uploads.prompt_note(saved, name), 0))
     return messages(request, aid)
+
+
+@app.get("/uploads/{name}")
+def upload_file(name: str):
+    p = uploads.path(name)
+    if not p or not p.is_file():
+        return PlainTextResponse("This screenshot is no longer kept.", status_code=404)
+    return FileResponse(p, media_type=uploads.TYPES[p.suffix[1:]],
+                        headers={"Cache-Control": "private, max-age=604800, immutable",
+                                 "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"})
 
 
 @app.post("/agents/{aid}/stop")

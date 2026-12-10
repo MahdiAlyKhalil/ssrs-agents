@@ -70,6 +70,10 @@ Admins can add more agents from the UI.
 ## Features
 
 - **Chat UI (HTMX).** The manager speaks plain business English; delegation and plumbing are hidden from the human. Auto-delegation depth is capped and pauses with a ▶ Continue button.
+- **Screenshots in chat:** attach up to 4 images per message with the 📎 button, Ctrl+V or drag-and-drop. Show the team a wrong total, a layout you want or an error dialog.
+  - The agent opens them with its Read tool, so this stays on the subscription.
+  - The manager has no file tools; for a message with screenshots it gets Read for that run only, and `guard.py` confines it to the uploads folder.
+  - Images are checked by their content (PNG, JPG, GIF and WebP only; never SVG), kept in git-ignored `data/uploads` and deleted after `UPLOAD_DAYS`.
 - **Approvals inbox** with the validator result and a full diff against the original.
 - **Report index:** an SQLite FTS5 index of every RDL on the share (names, parameters, tables, fields, SQL, duplicate detection), refreshed incrementally every night.
 - **Usage analytics:** SSRS execution logs (kept for 60 days on the server) are aggregated locally, so history builds up. It shows unused, slow and failing reports and links deployed reports back to share files.
@@ -142,6 +146,7 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `BIG_RDL` | 40000 | RDL bytes above which whole-file reads are blocked |
 | `RETRO_DAYS` | 7 | weekly retro (0 = off) |
 | `AUTONOMY` | autonomous | default autonomy mode for users who haven't chosen one (consultative / balanced / autonomous) |
+| `UPLOAD_DAYS` / `UPLOAD_MAX_MB` | 30 / 5 | how long chat screenshots are kept (0 = forever) / size limit per image |
 | `HOST` / `PORT` | 127.0.0.1 / 8700 | bind address |
 
 ## Code map
@@ -152,7 +157,8 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `app/orchestrator.py` | Delegation, approvals and publish routing between agents |
 | `app/runner.py` | Runs `claude -p` per agent with its tools, MCP config and hooks |
 | `app/mcp_tools.py` | Stdio MCP server: report, RDL, SQL and preview tools |
-| `app/guard.py` | PreToolUse hook: write allowlist and big-RDL read guard |
+| `app/guard.py` | PreToolUse hook: write allowlist, big-RDL read guard, screenshot-only reads for the manager |
+| `app/uploads.py` | Chat screenshots: type check, storage, cleanup |
 | `app/reports.py` | Copy-first working copies and promotion |
 | `app/publish.py`, `app/ssrs.py` | Report-server publishing, smoke renders and previews (SOAP and URL access) |
 | `app/rdl.py`, `app/rdlparts.py` | RDL validator and targeted RDL readers |

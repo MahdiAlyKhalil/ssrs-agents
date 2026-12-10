@@ -111,6 +111,7 @@ MIGRATIONS = [  # (table, column, declaration) — added if missing
     ("usage", "ctx_last", "integer"),         # context size of the last model call in the turn
     ("lessons", "kind", "text default 'rule'"),  # rule | preference | decision
     ("users", "autonomy", "text"),               # consultative | balanced | autonomous (null = site default)
+    ("messages", "attachments", "text"),         # JSON list of screenshot names in data/uploads
 ]
 
 LEARN_SCHEMA = """
@@ -210,6 +211,7 @@ def take_notes(agent_id):
     return [r["text"] for r in rows]
 
 
-def add_message(agent_id, role, content, task_id=None, user=None):
-    return x("insert into messages(agent_id,role,content,task_id,ts,user) values(?,?,?,?,?,?)",
-             (agent_id, role, content, task_id, now(), user))
+def add_message(agent_id, role, content, task_id=None, user=None, attachments=None):
+    import json
+    return x("insert into messages(agent_id,role,content,task_id,ts,user,attachments) values(?,?,?,?,?,?,?)",
+             (agent_id, role, content, task_id, now(), user, json.dumps(attachments) if attachments else None))

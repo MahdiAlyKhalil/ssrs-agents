@@ -22,7 +22,21 @@ if not p.is_absolute():
     p = Path(ev.get("cwd") or ws) / p
 p = Path(os.path.realpath(p))
 
+def inside(child, parent):
+    try:
+        child.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
 if ev.get("tool_name") == "Read":
+    # An agent that has no Read of its own (the manager) gets it only to look at attached screenshots.
+    scope = os.environ.get("AGENT_READ_SCOPE", "")
+    if scope and not inside(p, Path(os.path.realpath(scope))):
+        sys.stderr.write(f"BLOCKED: in this run you may only Read the attached screenshots in {scope}. "
+                         "Ask a teammate to look at anything else.")
+        sys.exit(2)
     # Token saver: a whole big RDL costs tens of thousands of tokens and is then re-read on every later step.
     big = int(os.environ.get("AGENT_BIG_RDL", "40000") or 40000)
     try:
@@ -37,14 +51,6 @@ if ev.get("tool_name") == "Read":
             "part you need. report_details also gives the full parsed summary.")
         sys.exit(2)
     sys.exit(0)
-
-
-def inside(child, parent):
-    try:
-        child.relative_to(parent)
-        return True
-    except ValueError:
-        return False
 
 
 if inside(p, backups) or not inside(p, ws):
