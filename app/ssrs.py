@@ -107,10 +107,17 @@ def get_definition(server, path):
 GET_HELPER = Path(__file__).with_name("rs_get.ps1")
 
 
+def param_query(params):
+    """URL-access query string for report parameters; a list value is a multi-value parameter (key repeated)."""
+    return "&".join(f"{quote(str(k))}={quote(str(v))}"
+                    for k, vs in (params or {}).items()
+                    for v in (vs if isinstance(vs, (list, tuple)) else [vs]))
+
+
 def render(server, path, params=None, fmt="CSV", timeout=600, device=None, save_to=None):
     """Run a report once via URL access (read-only). Returns (ok, detail): row count text, or the server's error text.
     device: rc: options (e.g. {"OutputFormat": "PNG", "StartPage": 1, "EndPage": 1}); save_to: write the output there."""
-    qs = "&".join(f"{quote(str(k))}={quote(str(v))}" for k, v in (params or {}).items())
+    qs = param_query(params)
     dev = "&".join(f"rc:{k}={quote(str(v))}" for k, v in (device or {}).items())
     url = (f"{_srv(server)['base']}/ReportServer?{quote(path, safe='/')}&rs:Command=Render&rs:Format={fmt}"
            + (f"&{dev}" if dev else "") + (f"&{qs}" if qs else ""))

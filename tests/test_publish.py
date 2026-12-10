@@ -239,3 +239,10 @@ def test_smoke_runs_only_against_test_folder(server, rdl_file):
     db.x("update publications set test_path=? where id=?", (LIVE, r["publication_id"]))
     with pytest.raises(PublishError):
         publish.smoke(r["publication_id"])
+
+
+def test_multi_value_parameters_repeat_the_key():
+    from app import ssrs
+    q = ssrs.param_query({"P_Posting": ["CE", "C M"], "P_LCY": 1})
+    assert q == "P_Posting=CE&P_Posting=C%20M&P_LCY=1"
+    assert ssrs.param_query(None) == ""

@@ -111,8 +111,8 @@ MIGRATIONS = [  # (table, column, declaration) — added if missing
     ("usage", "ctx_last", "integer"),         # context size of the last model call in the turn
     ("lessons", "kind", "text default 'rule'"),  # rule | preference | decision
     ("users", "autonomy", "text"),               # consultative | balanced | autonomous (null = site default)
-    ("messages", "attachments", "text"),
-    ("publications", "copy_id", "integer"),        # the working copy a fix was published from (share file follows)         # JSON list of screenshot names in data/uploads
+    ("messages", "attachments", "text"),          # JSON list of screenshot names in data/uploads
+    ("publications", "copy_id", "integer"),       # the working copy a fix was published from (share file follows)
 ]
 
 LEARN_SCHEMA = """
