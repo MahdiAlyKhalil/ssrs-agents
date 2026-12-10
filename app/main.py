@@ -481,8 +481,29 @@ def approvals(request: Request):
                     where d.status='open' order by d.kind desc, d.id""")
     for d in open_:
         d["opts"] = json.loads(d["options"]) if d["options"] else []
-    return render(request, "approvals.html", rows=rows, questions=[d for d in open_ if d["kind"] == "question"],
-                  assumptions=[d for d in open_ if d["kind"] == "assumption"])
+    return render(request, "approvals.html", questions=[d for d in open_ if d["kind"] == "question"],
+                  waiting=[r for r in rows if r["status"] == "pending"], history=[r for r in rows if r["status"] != "pending"],
+                  groups=_assumption_groups([d for d in open_ if d["kind"] == "assumption"]))
+
+
+def _topic_key(t):
+    return re.sub(r"[\s_]+", " ", (t or "").strip().lower())
+
+
+def _assumption_groups(items):
+    """Open assumptions per report/request (topic spellings differ a little between agents), newest first.
+    Medium/high ones are shown on their own; low-risk ones are folded away."""
+    groups = {}
+    for a in items:
+        g = groups.setdefault(_topic_key(a["topic"]), {"topic": a["topic"] or "General", "items": [], "last": 0})
+        g["items"].append(a)
+        g["last"] = max(g["last"], a["created"] or 0)
+    out = sorted(groups.values(), key=lambda g: -g["last"])
+    for g in out:
+        g["ids"] = [a["id"] for a in g["items"]]
+        g["important"] = [a for a in g["items"] if a["risk"] != "low"]
+        g["low"] = [a for a in g["items"] if a["risk"] == "low"]
+    return out
 
 
 def _tell_manager(text, wake):
@@ -520,6 +541,19 @@ async def assumption_decide(request: Request, did: int, decision: str = Form(...
         d = decisions.confirm(did, by, note, as_rule=(decision == "rule"))
         _tell_manager(f"👍 {by} confirmed assumption #{did} ({r['text']})"
                       + (f" and made it team rule #{d['lesson_id']}" if d and d["lesson_id"] else "") + ".", wake=False)
+    return RedirectResponse("/approvals", status_code=303)
+
+
+@app.post("/approvals/assumptions/confirm-group")
+async def assumption_confirm_group(request: Request, ids: list[int] = Form(default=[]), topic: str = Form("")):
+    by, done = uname(request), []
+    for did in ids:
+        if db.one("select 1 from decisions where id=? and kind='assumption' and status='open'", (did,)):
+            decisions.confirm(did, by, "confirmed together with the other assumptions for this report")
+            done.append(did)
+    if done:
+        _tell_manager(f"👍 {by} confirmed all {len(done)} open assumptions for {topic or 'this request'} "
+                      f"(#{', #'.join(map(str, done))}).", wake=False)
     return RedirectResponse("/approvals", status_code=303)
 
 

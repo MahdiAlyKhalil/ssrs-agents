@@ -133,3 +133,16 @@ form.send{display:block}
 .lightbox img{max-width:100%;max-height:calc(100% - 40px);border-radius:8px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
 .lightbox a{font-size:13px}
 .note{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;color:var(--mute);font-size:12.5px}
+/* approvals: assumptions grouped per report */
+.asm-g{margin-bottom:12px}
+.asm-h{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:4px}
+.asm-h form{margin:0;flex:none}
+.asm{border-top:1px solid var(--line);padding:9px 0 8px}
+.asm-t{line-height:1.45}.asm-t .pill{margin-left:6px;vertical-align:1px}
+.asm-f{display:flex;gap:6px;align-items:center;margin-top:6px}
+.asm-f input{padding:6px 8px;font-size:12.5px}.asm-f button{padding:6px 11px;font-size:12.5px}
+.asm.compact{padding:7px 0 6px}.asm.compact .asm-t{font-size:13px}
+.asm-low{border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
+.asm-low summary{color:var(--mute);font-size:12.5px}
+.asm-low[open] summary{margin-bottom:2px}
+details.hist{margin-top:22px}details.hist>summary{margin-bottom:10px}
