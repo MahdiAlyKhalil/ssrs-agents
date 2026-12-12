@@ -1,6 +1,7 @@
 {% extends "base.html" %}{% block body %}
+{% import "_people.html" as people %}
 {% set cid = conv.id if conv else 0 %}
-<div class="chatwrap">
+<div class="chatwrap talkpage">
   <div class="convs">
     <a class="btn newchat" href="/chat/new">＋ New chat</a>
     <form id="convf" onsubmit="return false">
@@ -13,10 +14,17 @@
   </div>
   <div class="chat">
     <div class="convhead">
-      <h2 title="{{ conv.title if conv }}">{{ conv.title if conv else 'New chat with ' ~ agent.name }}</h2>
-      {% if owns and not conv.deleted %}
-      <form method="post" action="/chat/{{ cid }}/rename" onsubmit="const t=prompt('Name of this chat', this.title.value); if(!t) return false; this.title.value=t">
-        <input type="hidden" name="title" value="{{ conv.title }}"><button class="ghost" title="Rename this chat" aria-label="Rename this chat">✏️</button></form>{% endif %}
+      <h2 title="{{ conv.title if conv }}">{{ conv.title if conv else 'New chat' }}</h2>
+      {% if owns and not conv.deleted %}<span class="pill" title="{{ 'Everyone can read this chat' if conv.shared else 'Only you and the admins can see this chat' }}">{{ '👥 Shared' if conv.shared else '🔒 Private' }}</span>{% endif %}
+      {% if conv and writable %}<div class="conv-acts"><button class="bad stopbtn" id="stopbtn" hidden hx-post="/chat/{{ cid }}/stop" hx-swap="none" title="Stop everything running for this chat: {{ agent.name }} and the team's tasks">⏹ Stop</button>
+      <details class="menu"><summary class="btn ghost" aria-label="Chat options" title="Chat options">⋯</summary><div class="menu-b">
+        {% if owns %}
+        <form method="post" action="/chat/{{ cid }}/rename" onsubmit="const t=prompt('Name of this chat', this.title.value); if(!t) return false; this.title.value=t">
+          <input type="hidden" name="title" value="{{ conv.title }}"><button>✏️ Rename</button></form>
+        <form method="post" action="/chat/{{ cid }}/{{ 'unshare' if conv.shared else 'share' }}"><button title="{{ 'Make it private again' if conv.shared else 'The whole team can read it, but not write in it' }}">{{ '🔒 Stop sharing' if conv.shared else '👥 Share with the team' }}</button></form>{% endif %}
+        <form method="post" action="/chat/{{ cid }}/condense"><button title="Summarise a long chat so replies use fewer tokens (automatic above {{ condense_at|k }}; now {{ (conv.ctx_tokens or 0)|k }})">🗜 Condense</button></form>
+        {% if owns %}<form method="post" action="/chat/{{ cid }}/delete" onsubmit="return confirm('Delete this chat?\n\nAnything still running for it is stopped. You can restore it for {{ trash_days }} days. Reports, approvals and tasks it produced are kept.')"><button class="del">🗑 Delete</button></form>{% endif %}
+      </div></details></div>{% endif %}
     </div>
     {% if conv and conv.deleted %}<div class="note bar-note">This chat is deleted. It is erased for good {{ trash_days }} days after you deleted it.
       {% if owns %}<form method="post" action="/chat/{{ cid }}/restore"><button>Restore</button></form>{% endif %}</div>
@@ -24,31 +32,65 @@
     {% elif conv and conv.kind == 'team' %}<div class="note bar-note">Everyone can read this: weekly retro, and results that don't belong to anyone's open chat.</div>
     {% elif conv and not owns %}<div class="note bar-note">{{ conv.owner }}'s chat{{ ', shared with the team' if conv.shared else ' (private; you can open it because you are an admin)' }}. Read-only.</div>{% endif %}
     {% if conv %}<div id="msgs" hx-get="/chat/{{ cid }}/messages" hx-trigger="load, every 2s" hx-swap="innerHTML"></div>
-    {% else %}<div id="msgs"><div class="empty">Ask for a report in plain words, e.g. <i>"We need sales by brand for every company, this year vs last."</i><br><br>
-      {{ agent.name }} starts fresh here and doesn't remember your other chats. Only you and the admins can see it, unless you share it.</div></div>{% endif %}
+    {% else %}<div id="msgs"><div class="empty start"><h3>What do you need, {{ user.display or user.username }}?</h3>
+      {% if writable %}<div class="starts">
+        {% for icon, label, hint, text in [
+          ('🔧', 'Fix a report', 'Something is wrong or broken', 'Please fix this report: \nWhat is wrong: '),
+          ('📊', 'New report', 'Build one from scratch', 'We need a new report that shows: \nFor which companies: '),
+          ('🔎', 'Find a report', 'Does it already exist?', 'Do we already have a report that shows: '),
+          ('💬', 'Ask about the data', 'Get an answer, not a report', 'Question about our data: ')] %}
+        <button type="button" data-text="{{ text }}"><span>{{ icon }}</span><b>{{ label }}</b><i>{{ hint }}</i></button>{% endfor %}
+      </div>{% endif %}
+      {{ agent.name }} starts fresh in a new chat and doesn't remember your other ones.</div></div>{% endif %}
     {% set post_url = '/chat/' ~ cid ~ '/send' if conv else '/chat/send' %}
     {% set readonly_note = 'Restore this chat to write in it.' if conv and conv.deleted and owns else 'You can read this chat but not write in it.' %}
     {% include "_composer.html" %}
+    {% if writable %}{% include "_autonomy.html" %}{% endif %}
   </div>
-  <div class="side">
-    {% include "_autonomy.html" %}
-    {% if conv and writable %}
-    <div class="actions">
-      <button class="ghost" hx-post="/chat/{{ cid }}/stop" hx-swap="none" title="Stop everything running for this chat: {{ agent.name }} and the team's tasks">⏹ Stop</button>
-      <form method="post" action="/chat/{{ cid }}/condense"><button class="ghost" title="Summarise the chat into a short handover and continue from it (automatic above {{ condense_at|k }} tokens; now {{ (conv.ctx_tokens or 0)|k }})">🗜 Condense</button></form>
-      {% if owns %}
-      <form method="post" action="/chat/{{ cid }}/{{ 'unshare' if conv.shared else 'share' }}"><button class="ghost" title="{{ 'Make it private again' if conv.shared else 'Let the whole team read this chat (they cannot write in it)' }}">{{ '🔒 Unshare' if conv.shared else '👥 Share' }}</button></form>
-      <form method="post" action="/chat/{{ cid }}/delete" onsubmit="return confirm('Delete this chat?\n\nAnything still running for it is stopped. You can restore it for {{ trash_days }} days. Reports, approvals and tasks it produced are kept.')"><button class="ghost" title="Delete this chat">🗑 Delete</button></form>{% endif %}
-    </div>{% endif %}
-    {% if owns and not conv.deleted %}<div class="side-note role">{{ 'Shared: everyone can read this chat.' if conv.shared else 'Private: only you and the admins can see this chat.' }}</div>{% endif %}
-  </div>
+  <aside class="stage" id="stage" data-mood="{{ 'idle' if conv else 'hello' }}">
+    {% if figure %}{{ people.marcus() }}{% else %}<div class="badge-face">{{ agent.emoji }}</div>{% endif %}
+    <div class="who"><b>{{ agent.name }}</b><span>{{ agent.title }}</span></div>
+    <div class="say" id="say" aria-live="polite">{{ '' if conv else 'Hi! What are we working on?' }}</div>
+    <div id="team"></div>
+    {% if figure %}<button type="button" class="still" id="still"></button>{% endif %}
+  </aside>
 </div>
 <script>
-// the list refreshes itself: keep folded sections the way the user left them
-(()=>{ const l=document.getElementById('convlist'); let open=new Set();
+(()=>{ const $=id=>document.getElementById(id);
+  // the list refreshes itself: keep folded sections the way the user left them
+  const l=$('convlist'); let open=new Set();
   l.addEventListener('htmx:beforeSwap',()=>{ open=new Set([...l.querySelectorAll('details[open]')].map(d=>d.dataset.k)) });
   l.addEventListener('htmx:afterSwap',()=>{ l.querySelectorAll('details').forEach(d=>{ if(open.has(d.dataset.k)) d.open=true }) });
-  document.getElementById('convf').addEventListener('keydown',e=>{ if(e.key==='Enter') e.preventDefault() }); })();
+  $('convf').addEventListener('keydown',e=>{ if(e.key==='Enter') e.preventDefault() });
+  // the options menu closes like a menu
+  const menu=document.querySelector('.menu');
+  if(menu){ document.addEventListener('click',e=>{ if(!menu.contains(e.target)) menu.open=false });
+            document.addEventListener('keydown',e=>{ if(e.key==='Escape') menu.open=false }) }
+  // starter buttons fill the message box and put the cursor where the details go
+  const txt=$('msgtext');
+  document.querySelectorAll('.starts button').forEach(b=>b.addEventListener('click',()=>{ txt.value=b.dataset.text; txt.focus();
+    const nl=txt.value.indexOf('\n'), at=nl<0?txt.value.length:nl; txt.setSelectionRange(at,at); txt.dispatchEvent(new Event('input')) }));
+  // the panel is only touched when something really changed, so nothing restarts or flickers
+  const stage=$('stage'), say=$('say'), team=$('team'), stop=$('stopbtn');
+  let mood=stage.dataset.mood, shown='', first=true;
+  const paint=()=>{ const typing=txt&&document.activeElement===txt&&txt.value.trim()&&['idle','hello','done'].includes(mood);
+    const m=typing?'listen':mood; if(stage.dataset.mood!==m) stage.dataset.mood=m };
+  if(txt) ['input','focus','blur'].forEach(ev=>txt.addEventListener(ev,paint));
+  const greet=()=>setTimeout(()=>{ if(mood==='hello'){ mood='idle'; paint() } },2600);
+  if(mood==='hello') greet();
+  $('msgs').addEventListener('htmx:afterSwap',()=>{ const v=$('live'); if(!v) return;
+    mood=v.dataset.mood; if(first&&mood==='idle'){ mood='hello'; greet() } first=false;
+    const s=v.dataset.say+'|'+v.dataset.href;
+    if(say.dataset.s!==s){ say.dataset.s=s; say.textContent=v.dataset.say;
+      if(v.dataset.href){ const a=document.createElement('a'); a.href=v.dataset.href; a.className='btn'; a.textContent='Open'; say.append(a) } }
+    if(shown!==v.innerHTML){ shown=v.innerHTML; team.innerHTML=shown }
+    if(stop) stop.hidden=!v.dataset.running;
+    paint() });
+  const st=$('still');
+  if(st){ let off=false; try{ off=localStorage.getItem('marcusStill')==='1' }catch(e){}
+    const set=()=>{ stage.classList.toggle('calm',off); st.textContent=off?'Turn movement on':'Turn movement off' };
+    st.onclick=()=>{ off=!off; try{ localStorage.setItem('marcusStill',off?'1':'0') }catch(e){} set() }; set() }
+})();
 </script>
 {% include "_chatjs.html" %}
 {% endblock %}

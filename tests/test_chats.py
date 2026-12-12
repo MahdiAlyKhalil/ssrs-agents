@@ -353,3 +353,64 @@ def test_old_shared_chat_becomes_an_archive_and_open_work_moves_to_team_updates(
     viewer = {"id": 99, "role": "viewer"}
     assert all(chats.visible(viewer, c) and not chats.writable(viewer, c) for c in kinds.values())
     assert not chats.writable({"id": 1, "role": "admin"}, kinds["archive"])
+
+
+# ---------- the chat page: cards, the live panel, navigation ----------
+def test_panel_mood_follows_what_is_happening(env):
+    a = chats.create(env.u["alex"], env.mid, "a")
+    mood = lambda: main._live(chats.get(a))["mood"]
+    assert mood() == "idle"
+    db.add_message(env.mid, "user", "hi", user="Alex", conv=a)
+    runner._set((env.mid, a), "working")
+    assert mood() == "think"
+    runner._set((env.mid, a), "idle")
+    tid = db.x("""insert into tasks(from_agent,to_agent,title,instructions,status,created,conv_id)
+                  values(?,?,'Write SQL','i','running',?,?)""", (env.mid, env.ids["sql_dev"], db.now(), a))
+    live = main._live(chats.get(a))
+    assert (live["mood"], live["say"], live["running"]) == ("team", "Quinn is on it.", True)
+    db.x("update tasks set status='done' where id=?", (tid,))
+    ap = db.x("insert into approvals(agent_id,title,created,conv_id) values(?,'Go live',0,?)", (env.mid, a))
+    live = main._live(chats.get(a))
+    assert (live["mood"], live["href"], live["running"]) == ("ask", f"/approvals#ap{ap}", False)
+    assert [t["status"] for t in live["team"]] == ["done"]        # finished work stays listed until the next request
+    db.x("update approvals set status='approved'")
+    db.add_message(env.mid, "system", "⚠ it broke", conv=a)
+    assert mood() == "worried"
+    db.add_message(env.mid, "assistant", "All done", conv=a)
+    assert mood() == "done"
+    b = main._live(chats.get(chats.create(env.u["sam"], env.mid, "b")))
+    assert b["mood"] == "idle" and not b["team"]                  # nobody else's work
+
+
+def test_approvals_and_test_links_show_as_cards_with_current_status(env, monkeypatch):
+    a = chats.create(env.u["alex"], env.mid, "a")
+    ap = db.x("insert into approvals(agent_id,title,created,conv_id) values(?,'Go live <b>',0,?)", (env.mid, a))
+    pub = db.x("""insert into publications(server,file,title,test_path,status)
+                  values('x','f','Stock','/AI_Test/Stock','testing')""")
+    monkeypatch.setattr(main.publish, "link", lambda p: "https://reports.invalid/stock")
+    for text in (f"🔔 Approval #{ap} raised: Go live", f"🚀 Publication #{pub} is on the test server: p",
+                 f"🚀 Publication #{pub} was updated: p", "🚀 Publication #999 is on the test server: p"):
+        db.add_message(env.mid, "system", text, conv=a)
+    page = lambda: main.chat_messages(req(env.u["alex"]), a).body.decode()
+    html = page()
+    assert f'href="/approvals#ap{ap}"' in html and "Go live &lt;b&gt;" in html
+    assert html.count('href="https://reports.invalid/stock"') == 1 and "earlier test version" in html
+    assert "Publication #999" in html                             # unknown: shown as it was
+    db.x("update approvals set status='approved', decided_by='kim'")
+    db.x("update publications set status='removed'")
+    html = page()
+    assert "Approved by kim" in html and "Review" not in html and "reports.invalid" not in html
+
+
+def test_navigation_starts_at_chat_and_hides_admin_pages(env):
+    assert main.home(req(env.u["sam"])).headers["location"] == "/chat"
+    assert main.home(req(env.u["vic"])).headers["location"] == "/dashboard"
+    member, admin = (main.chat_new(req(env.u[w], "/chat/new")).body.decode() for w in ("sam", "kim"))
+    assert "Chat with Marcus" in member and 'href="/users"' not in member and 'href="/usage"' not in member
+    assert 'href="/users"' in admin and 'class="mk"' not in admin          # the drawn manager is opt-in for now
+    assert auth.required_role("GET", "/usage") == "admin" and auth.required_role("GET", "/reportusage") == "viewer"
+
+
+def test_chat_day_headings():
+    now = db.now()
+    assert [main._day(t) for t in (now, now - 9 * 86400, None)] == ["Today", "Earlier", "Earlier"]

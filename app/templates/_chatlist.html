@@ -1,7 +1,7 @@
 {% macro row(c, who=False) %}<a class="conv {{ 'on' if conv and conv.id == c.id }}" href="/chat/{{ c.id }}{{ '?everyone=1' if everyone }}" title="{{ c.title }}">
   <span class="ct">{{ c.title }}</span><span class="cm">{% if who %}{{ c.owner }} · {% endif %}{{ c.updated|ago }}{% if c.shared and c.kind == 'chat' and not who %} · shared{% endif %}</span>
   {% if c.busy %}<span class="dot working" title="The team is working on it"></span>{% elif c.unread and not who and not (conv and conv.id == c.id) and c.kind == 'chat' and not c.deleted %}<span class="dot new" title="New reply"></span>{% endif %}</a>{% endmacro %}
-{% for c in lists.mine %}{{ row(c) }}{% else %}<div class="cnone">{{ 'No chat of yours matches.' if q else 'No chats yet. Write a message to start one.' }}</div>{% endfor %}
+{% for c in lists.mine %}{% set d = c.updated|day %}{% if loop.first or d != loop.previtem.updated|day %}<div class="csec">{{ d }}</div>{% endif %}{{ row(c) }}{% else %}<div class="cnone">{{ 'No chat of yours matches.' if q else 'No chats yet. Write a message to start one.' }}</div>{% endfor %}
 {% if lists.shared %}<div class="csec">Shared with the team</div>{% for c in lists.shared %}{{ row(c, True) }}{% endfor %}{% endif %}
 {% if lists.others %}<div class="csec">Everyone else's</div>{% for c in lists.others %}{{ row(c, True) }}{% endfor %}{% endif %}
 {% if lists.team %}<div class="csec">Team</div>{% for c in lists.team %}{{ row(c) }}{% endfor %}{% endif %}

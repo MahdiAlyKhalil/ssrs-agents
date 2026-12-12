@@ -1,11 +1,4 @@
-    {% if can('member') %}
-    <form class="card" method="post" action="/account/autonomy">
-      <input type="hidden" name="back" value="{{ path }}">
-      <div class="side-h">How much should {{ agent.name }} decide alone?</div>
-      <div class="seg" role="radiogroup">
-        {% for k, m in modes.items() %}<button name="mode" value="{{ k }}" class="{{ 'on' if k == my_mode }}" role="radio"
-          aria-checked="{{ 'true' if k == my_mode else 'false' }}" title="{{ m.about }}">{{ m.label }}</button>{% endfor %}
-      </div>
-      <div class="side-note">{{ modes[my_mode].about }}</div>
-      <div class="side-note role" title="Your own setting, for work you ask for. High-risk questions are always asked, and nothing goes live without approval.">Your setting · high-risk questions are always asked.</div>
-    </form>{% endif %}
+{% if can('member') %}<form class="auto" hx-post="/account/autonomy" hx-trigger="change" hx-swap="none">
+  <label title="Your own setting, for work you ask for. High-risk questions are always asked, and nothing goes live without approval.">How much {{ agent.name }} decides alone
+  <select name="mode">{% for k, m in modes.items() %}<option value="{{ k }}" {{ 'selected' if k == my_mode }} title="{{ m.about }}">{{ m.label }}</option>{% endfor %}</select></label>
+</form>{% endif %}

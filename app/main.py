@@ -42,6 +42,14 @@ def _ago(ts):
 
 tpl.env.filters["ago"] = _ago
 tpl.env.filters["clock"] = lambda ts: time.strftime("%d %b %H:%M", time.localtime(ts)) if ts else ""
+def _day(ts):
+    """Heading a chat is listed under."""
+    t0, ts = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1)), ts or 0
+    return ("Today" if ts >= t0 else "Yesterday" if ts >= t0 - 86400 else
+            "Last 7 days" if ts >= t0 - 7 * 86400 else "Earlier")
+
+
+tpl.env.filters["day"] = _day
 tpl.env.filters["k"] = lambda n: f"{(n or 0) / 1000:.1f}k" if (n or 0) >= 1000 else str(n or 0)
 tpl.env.filters["fromjson"] = lambda s: json.loads(s or "[]")
 tpl.env.filters["q"] = lambda s: quote(s or "", safe="")
@@ -256,7 +264,12 @@ def users_update(request: Request, uid: int, role: str = Form(...), active: str 
 
 
 # ---------- dashboard ----------
-@app.get("/", response_class=HTMLResponse)
+@app.get("/")
+def home(request: Request):
+    return RedirectResponse("/chat" if auth.can(request.state.user, "member") else "/dashboard", status_code=303)
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request):
     cond, args = chats.visible_sql(request.state.user, "t.conv_id")
     tasks = db.q(f"""select t.*, a.name aname, a.emoji from tasks t join agents a on a.id=t.to_agent
@@ -288,13 +301,22 @@ def chat_home(request: Request):
     return RedirectResponse(f"/chat/{cid}" if cid else "/chat/new", status_code=303)
 
 
+def _figure(request):
+    """The drawn manager is in preview: /chat/new?marcus=1 turns it on for this login, ?marcus=0 off."""
+    session, ask = request.scope.get("session", {}), request.query_params.get("marcus")
+    if ask in ("0", "1"):
+        session["marcus"] = ask
+    return session.get("marcus") == "1"
+
+
 def _chat_page(request, c, everyone=False):
     u, mid = request.state.user, orchestrator._manager_id()
     if not mid:
-        return RedirectResponse("/", status_code=303)
+        return RedirectResponse("/dashboard", status_code=303)
     return render(request, "chat.html", conv=c, agent=_agent(mid), owns=chats.owns(u, c),
                   writable=chats.writable(u, c) if c else auth.can(u, "member"), trash_days=chats.TRASH_DAYS,
-                  lists=chats.listing(u, everyone=everyone), everyone=everyone, q="", condense_at=CONDENSE_AT)
+                  lists=chats.listing(u, everyone=everyone), everyone=everyone, q="", condense_at=CONDENSE_AT,
+                  figure=_figure(request))
 
 
 @app.get("/chat/new", response_class=HTMLResponse)
@@ -327,8 +349,74 @@ def chat_messages(request: Request, cid: int):
     rows = db.q("""select * from (select * from messages where conv_id=? and agent_id=? order by id desc limit 300)
                    order by id""", (cid, c["agent_id"]))
     return tpl.TemplateResponse(request, "_messages.html", {
-        "msgs": _plain(rows), "st": runner.conv_state(c["agent_id"], cid), "plain": True, "base": f"/chat/{cid}",
-        "team": chats.active_tasks(cid), "held": chats.writable(u, c) and orchestrator.held(c["agent_id"], cid)})
+        "msgs": _cards(_plain(rows)), "st": runner.IDLE, "plain": True, "base": f"/chat/{cid}", "live": _live(c),
+        "held": chats.writable(u, c) and orchestrator.held(c["agent_id"], cid)})
+
+
+_CARD = re.compile(r"^(?:🔔 Approval #(\d+) raised|🚀 Publication #(\d+) )")
+
+
+def _cards(msgs):
+    """Approval requests and test links become cards with their CURRENT status, instead of platform text."""
+    hits = [(m, _CARD.match(m["content"])) for m in msgs if m["role"] == "system"]
+    newest = {h[2]: m["id"] for m, h in hits if h and h[2]}
+    for m, h in hits:
+        if not h:
+            continue
+        if h[1]:
+            a = db.one("select id, title, status, decided_by from approvals where id=?", (h[1],))
+            if a:
+                m["card"] = {**a, "type": "approval"}
+        elif newest[h[2]] != m["id"]:
+            m["content"] = "🚀 An earlier test version was published."
+        else:
+            p = publish.get(int(h[2]))
+            if p:
+                try:
+                    href = publish.link(p) if p["status"] in ("testing", "live") else None
+                except Exception:      # a server that is no longer configured
+                    href = None
+                m["card"] = {"type": "link", "id": p["id"], "title": p["name"] or p["title"], "status": p["status"],
+                             "href": href}
+    return msgs
+
+
+def _live(c):
+    """What the manager and the team are doing in this conversation right now: the panel beside the chat."""
+    cid, mid = c["id"], c["agent_id"]
+    last = lambda roles: db.one(f"""select role, content, ts from messages where conv_id=? and agent_id=? and role in ({roles})
+                                    order by id desc limit 1""", (cid, mid))
+    asked = last("'user'")
+    team = db.q("""select t.id, t.title, t.status, a.key, a.name, a.emoji from tasks t join agents a on a.id=t.to_agent
+                   where t.conv_id=? and (t.status in ('queued','running') or t.created>=?) order by t.id""",
+                (cid, asked["ts"] if asked else db.now()))      # this request's work, finished or not
+    busy = [t for t in team if t["status"] in ("queued", "running")]
+    st = runner.conv_state(mid, cid)["status"]
+    wait = db.one("select id from approvals where conv_id=? and status='pending' order by id desc limit 1", (cid,))
+    ask = db.one("""select id from decisions where conv_id=? and kind='question' and status='open'
+                    order by id desc limit 1""", (cid,))
+    end = last("'user','assistant','system'") or {"role": "", "content": "", "ts": 0}
+    mood, say, href = "idle", "Ready when you are.", None
+    if c["deleted"] or c["kind"] == "archive":
+        say = ""
+    elif st != "idle":
+        mood, say = "think", "Let me think…" if st == "working" else "One moment, I'm next in line."
+    elif busy:
+        names = list(dict.fromkeys(t["name"] for t in busy))
+        mood = "team"
+        say = (f"{names[0]} is on it." if len(names) == 1 else f"{names[0]} and {names[1]} are on it."
+               if len(names) == 2 else f"{names[0]} and {len(names) - 1} others are on it.")
+    elif orchestrator.held(mid, cid):
+        mood, say = "ask", "I paused. Shall I continue?"
+    elif wait:
+        mood, say, href = "ask", "I need your approval.", f"/approvals#ap{wait['id']}"
+    elif ask:
+        mood, say, href = "ask", "I have a question for you.", f"/approvals#q{ask['id']}"
+    elif end["role"] == "system" and end["content"].startswith("⚠"):
+        mood, say = "worried", "Something went wrong. See the chat."
+    elif end["role"] == "assistant" and db.now() - end["ts"] < 90:
+        mood, say = "done", "Here you go!"
+    return {"mood": mood, "say": say, "href": href, "team": team, "running": st != "idle" or bool(busy)}
 
 
 @app.post("/chat/send", response_class=HTMLResponse)

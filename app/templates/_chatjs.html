@@ -1,6 +1,9 @@
 <script>
 var stick=true; const box=document.getElementById('msgs');
 box.addEventListener('scroll',()=>{stick = box.scrollTop+box.clientHeight >= box.scrollHeight-40});
+// the chat is polled: leave the page alone when nothing changed (keeps selected text, no flicker over remote desktop)
+let lastHtml=null;
+box.addEventListener('htmx:beforeSwap',e=>{ if(e.target!==box) return; const h=e.detail.serverResponse; if(h===lastHtml) e.detail.shouldSwap=false; else lastHtml=h });
 document.body.addEventListener('htmx:afterSwap',e=>{ if(e.target===box && stick) box.scrollTop=box.scrollHeight });
 box.addEventListener('load',e=>{ if(stick && e.target.tagName==='IMG') box.scrollTop=box.scrollHeight }, true);  // images grow the chat after the swap
 

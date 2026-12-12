@@ -7,7 +7,7 @@
   <a class="card" href="/library" style="color:inherit"><div class="role">Report library</div><div class="big">{{ istats.files or 0 }}</div><div class="role">{% if ix.running %}indexing… {{ ix.done }}/{{ ix.todo }}{% else %}{{ istats.uniq or 0 }} unique · {{ istats.broken or 0 }} unreadable{% endif %}</div></a>
   <div class="card"><div class="role">Report share</div><div class="path" title="{{ ssrs }}">{{ ssrs }}</div><div class="role">read-only · max {{ slots }} agents in parallel</div></div>
 </div>
-<div class="grid" id="team" hx-get="/" hx-select="#team>*" hx-trigger="every 4s" hx-swap="innerHTML">
+<div class="grid" id="team" hx-get="/dashboard" hx-select="#team>*" hx-trigger="every 4s" hx-swap="innerHTML">
 {% for a in agents %}
   {% set to = '/chat' if a.can_delegate else ('/agents/' ~ a.id if can('admin') else '') %}
   <{{ 'a href=' ~ to if to else 'div' }} class="card {{ 'mgr' if a.can_delegate }}" style="color:inherit">

@@ -4,7 +4,7 @@
 <h3>Questions for you</h3><div class="sub">The team only asks when it is blocked or the risk is high. It keeps working on everything else meanwhile.</div>
 {% for q in questions %}
 <div class="card" style="margin-bottom:12px">
-  <div style="display:flex;justify-content:space-between;gap:10px"><h3>Q{{ q.id }} {{ q.text }}</h3><span class="pill pending">{{ q.risk }} risk</span></div>
+  <div style="display:flex;justify-content:space-between;gap:10px"><h3 id="q{{ q.id }}">Q{{ q.id }} {{ q.text }}</h3><span class="pill pending">{{ q.risk }} risk</span></div>
   <div class="role">{{ q.emoji }} {{ q.aname }} · {{ q.created|ago }}{% if q.asked %} · for <b>{{ q.asked }}</b>{% endif %}{% if q.topic %} · {{ q.topic }}{% endif %}</div>
   {% if q.basis %}<p style="white-space:pre-wrap">Why it needs you: {{ q.basis }}</p>{% endif %}
   {% if can('approver') %}
@@ -22,7 +22,7 @@
 {% endif %}
 {% macro approval(r) %}
 <div class="card" style="margin-bottom:12px">
-  <div style="display:flex;justify-content:space-between;gap:10px"><h3>#{{ r.id }} {{ r.title }}</h3><span class="pill {{ r.status }}">{{ r.status }}</span></div>
+  <div style="display:flex;justify-content:space-between;gap:10px"><h3 id="ap{{ r.id }}">#{{ r.id }} {{ r.title }}</h3><span class="pill {{ r.status }}">{{ r.status }}</span></div>
   <div class="role">{{ r.emoji }} {{ r.aname }} · {{ r.created|ago }} · {{ r.kind }}{% if r.asked %} · asked by <b>{{ r.asked }}</b>{% endif %}</div>
   <div class="md" style="margin:8px 0">{{ r.summary|md }}</div>
   {% if r.copy_id %}

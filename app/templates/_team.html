@@ -1,0 +1,3 @@
+{% import "_people.html" as people %}
+{% for t in live.team %}<div class="mate {{ t.status }}" title="{{ t.title }}">{{ people.mate(t.key, t.emoji) }}
+  <div class="mt"><b>{{ t.name }}</b><span>{{ t.title }}</span></div><i class="ms">{{ {'done': '✓', 'error': '!', 'queued': '…'}.get(t.status, '') }}</i></div>{% endfor %}
