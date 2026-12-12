@@ -171,7 +171,7 @@ def _send(monkeypatch, text, files):
         coro.close()
     monkeypatch.setattr(orchestrator, "spawn", spawn)
     monkeypatch.setattr(main, "messages", lambda request, aid: "ok")
-    aid = db.x("insert into agents(key,name,can_delegate) values('manager','Marcus',1)")
+    aid = db.x("insert into agents(key,name,can_delegate) values('scout','Skye',0)")
     _drive(main.send(_Req(), aid, text, files))
     return aid, sent
 
@@ -208,10 +208,11 @@ def test_plain_text_message_has_no_attachments(monkeypatch):
 def test_upload_route_serves_only_stored_names(upl):
     from app import main
     name, _ = uploads.save(PNG, "a.png")
-    r = main.upload_file(name)
+    db.add_message(1, "user", "see", attachments=[name])
+    r = main.upload_file(_Req(), name)
     assert r.media_type == "image/png" and r.headers["x-content-type-options"] == "nosniff"
-    assert main.upload_file("../app.db").status_code == 404
-    assert main.upload_file("a" * 32 + ".png").status_code == 404
+    assert main.upload_file(_Req(), "../app.db").status_code == 404
+    assert main.upload_file(_Req(), "a" * 32 + ".png").status_code == 404
 
 
 def test_message_template_shows_thumbnails():

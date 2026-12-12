@@ -5,13 +5,14 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
+from markupsafe import escape
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, db, decisions, index, knowledge, markdown, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, uploads, usage
+from . import auth, chats, db, decisions, index, knowledge, markdown, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, uploads, usage
 from .config import (SSRS_ROOT, HOST, PORT, MAX_PARALLEL, WATCH_EVERY, REPORT_SERVERS, PUBLISH_SERVER, RETRO_DAYS,
                      CONDENSE_AT, LIBRARY, LIBRARY_SRC, LIBRARY_LOCAL, SQL_SERVERS, SITE)
 
@@ -74,6 +75,7 @@ async def _nightly():
         if lt.tm_hour == NIGHTLY_HOUR and last_day != lt.tm_yday:
             last_day = lt.tm_yday
             uploads.cleanup()
+            chats.purge()
             await _index_then_usage()
 
 
@@ -109,7 +111,10 @@ async def _startup():
     db.init()
     site.render_library([LIBRARY_SRC, LIBRARY_LOCAL], LIBRARY)    # library/ with site tokens filled -> data/library
     seed.seed()
+    chats.init(orchestrator._manager_id())
+    orchestrator.recover()           # tasks cut off by the last shutdown
     uploads.cleanup()                # screenshots older than UPLOAD_DAYS
+    chats.purge()                    # chats deleted more than CHAT_TRASH_DAYS ago
     index.init()
     usage.init()
     if index.needs_rebuild():        # first run, interrupted build, or parser upgraded
@@ -125,7 +130,9 @@ def ctx(request, **kw):
     u = request.state.user
     kw["agents"] = db.q("select * from agents where enabled=1 order by can_delegate desc, id")
     for a in kw["agents"]:
-        a["st"] = runner.state(a["id"])
+        a["st"] = dict(runner.state(a["id"]))
+        if not chats.is_admin(u):
+            a["st"]["activity"] = ""      # it can quote someone else's private request
     kw["pending"] = (db.one("select count(*) n from approvals where status='pending'")["n"]
                      + db.one("select count(*) n from decisions where kind='question' and status='open'")["n"])
     kw["proposed_lessons"] = db.one("select count(*) n from lessons where status='proposed'")["n"]
@@ -251,8 +258,9 @@ def users_update(request: Request, uid: int, role: str = Form(...), active: str 
 # ---------- dashboard ----------
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
-    tasks = db.q("""select t.*, a.name aname, a.emoji from tasks t join agents a on a.id=t.to_agent
-                    order by t.id desc limit 8""")
+    cond, args = chats.visible_sql(request.state.user, "t.conv_id")
+    tasks = db.q(f"""select t.*, a.name aname, a.emoji from tasks t join agents a on a.id=t.to_agent
+                     where {cond} order by t.id desc limit 8""", args)
     approvals = db.q("select ap.*, a.name aname from approvals ap join agents a on a.id=ap.agent_id "
                      "where status='pending' order by ap.id desc")
     return render(request, "dashboard.html", tasks=tasks, approvals=approvals, usage=today_usage(),
@@ -264,7 +272,136 @@ def frag_roster(request: Request):
     return render(request, "_roster.html")
 
 
-# ---------- agent chat ----------
+# ---------- conversations with the manager ----------
+NOT_FOUND = "This chat doesn't exist, or it isn't shared with you."
+
+
+def _open(request, cid):
+    """The conversation if this user may open it, else None (the same answer as for one that doesn't exist)."""
+    c = chats.get(cid)
+    return c if chats.visible(request.state.user, c) else None
+
+
+@app.get("/chat")
+def chat_home(request: Request):
+    cid = chats.latest(request.state.user)
+    return RedirectResponse(f"/chat/{cid}" if cid else "/chat/new", status_code=303)
+
+
+def _chat_page(request, c, everyone=False):
+    u, mid = request.state.user, orchestrator._manager_id()
+    if not mid:
+        return RedirectResponse("/", status_code=303)
+    return render(request, "chat.html", conv=c, agent=_agent(mid), owns=chats.owns(u, c),
+                  writable=chats.writable(u, c) if c else auth.can(u, "member"), trash_days=chats.TRASH_DAYS,
+                  lists=chats.listing(u, everyone=everyone), everyone=everyone, q="", condense_at=CONDENSE_AT)
+
+
+@app.get("/chat/new", response_class=HTMLResponse)
+def chat_new(request: Request):
+    return _chat_page(request, None)
+
+
+@app.get("/chat/list", response_class=HTMLResponse)
+def chat_list(request: Request, q: str = "", everyone: int = 0, current: int = 0):
+    return render(request, "_chatlist.html", lists=chats.listing(request.state.user, q, bool(everyone)), q=q.strip(),
+                  everyone=bool(everyone), conv={"id": current} if current else None, trash_days=chats.TRASH_DAYS)
+
+
+@app.get("/chat/{cid}", response_class=HTMLResponse)
+def chat_page(request: Request, cid: int, everyone: int = 0):
+    c = _open(request, cid)
+    if not c:
+        return PlainTextResponse(NOT_FOUND, status_code=404)
+    return _chat_page(request, c, bool(everyone))
+
+
+@app.get("/chat/{cid}/messages", response_class=HTMLResponse)
+def chat_messages(request: Request, cid: int):
+    c = _open(request, cid)
+    if not c:
+        return PlainTextResponse(NOT_FOUND, status_code=404)
+    u = request.state.user
+    if chats.owns(u, c):
+        chats.seen(cid)
+    rows = db.q("""select * from (select * from messages where conv_id=? and agent_id=? order by id desc limit 300)
+                   order by id""", (cid, c["agent_id"]))
+    return tpl.TemplateResponse(request, "_messages.html", {
+        "msgs": _plain(rows), "st": runner.conv_state(c["agent_id"], cid), "plain": True, "base": f"/chat/{cid}",
+        "team": chats.active_tasks(cid), "held": chats.writable(u, c) and orchestrator.held(c["agent_id"], cid)})
+
+
+@app.post("/chat/send", response_class=HTMLResponse)
+async def chat_start(request: Request, text: str = Form(""), files: list[UploadFile] = File(default=[])):
+    """First message of a new conversation: nothing is stored until there is something to say."""
+    text = text.strip()
+    mid = orchestrator._manager_id()
+    saved, refused = await _take_files(files)
+    if not mid or not (text or saved):
+        return HTMLResponse(f'<div class="empty">{escape("; ".join(refused) or "Write a message first.")}</div>')
+    cid = chats.create(request.state.user, mid, text)
+    _post(request, mid, cid, text, saved, refused)
+    return HTMLResponse("", headers={"HX-Redirect": f"/chat/{cid}"})
+
+
+@app.post("/chat/{cid}/send", response_class=HTMLResponse)
+async def chat_send(request: Request, cid: int, text: str = Form(""), files: list[UploadFile] = File(default=[])):
+    c = _open(request, cid)
+    if not chats.writable(request.state.user, c):
+        return PlainTextResponse(NOT_FOUND if not c else "You can read this chat but not write in it.",
+                                 status_code=403 if c else 404)
+    saved, refused = await _take_files(files)
+    _post(request, c["agent_id"], cid, text.strip(), saved, refused)
+    return chat_messages(request, cid)
+
+
+@app.post("/chat/{cid}/continue", response_class=HTMLResponse)
+async def chat_continue(request: Request, cid: int):
+    c = _open(request, cid)
+    if not chats.writable(request.state.user, c):
+        return PlainTextResponse(NOT_FOUND, status_code=404)
+    if orchestrator.held(c["agent_id"], cid):
+        orchestrator.spawn(orchestrator.continue_held(c["agent_id"], uname(request), cid))
+        await asyncio.sleep(0.3)
+    return chat_messages(request, cid)
+
+
+@app.post("/chat/{cid}/{action}")
+async def chat_action(request: Request, cid: int, action: str, title: str = Form("")):
+    u, c = request.state.user, _open(request, cid)
+    back = RedirectResponse(f"/chat/{cid}", status_code=303)
+    if not c:
+        return PlainTextResponse(NOT_FOUND, status_code=404)
+    if action in ("stop", "condense"):
+        if not chats.writable(u, c):
+            return PlainTextResponse("Only the chat's owner can do that.", status_code=403)
+        if action == "stop":
+            runner.stop_conv(cid)
+            orchestrator.drop_held(c["agent_id"], cid)
+            db.add_message(c["agent_id"], "system", f"⏹ Stopped by {uname(request)}.", conv=cid)
+            return PlainTextResponse("ok")
+        orchestrator.spawn(runner.condense(c["agent_id"], cid))
+        db.add_message(c["agent_id"], "system", f"🗜 Condensing requested by {uname(request)}…", conv=cid)
+        return back
+    if action not in ("rename", "share", "unshare", "delete", "restore"):
+        return PlainTextResponse("Unknown action", status_code=404)
+    if not chats.owns(u, c):
+        return PlainTextResponse("Only the chat's owner can do that.", status_code=403)
+    if action == "rename":
+        chats.rename(cid, title)
+    elif action in ("share", "unshare"):
+        chats.share(cid, action == "share")
+    elif action == "restore":
+        chats.restore(cid)
+    else:
+        runner.stop_conv(cid)
+        orchestrator.drop_held(c["agent_id"], cid)
+        chats.delete(cid)
+        return RedirectResponse("/chat", status_code=303)
+    return back
+
+
+# ---------- the other agents (admins: their logs, and direct questions) ----------
 def _agent(aid):
     return db.one("select * from agents where id=?", (aid,))
 
@@ -274,6 +411,8 @@ def chat(request: Request, aid: int):
     a = _agent(aid)
     if not a:
         return RedirectResponse("/")
+    if aid == orchestrator._manager_id() or not chats.is_admin(request.state.user):
+        return RedirectResponse("/chat", status_code=303)
     return render(request, "agent.html", agent=a, st=runner.state(aid), usage=today_usage("and agent_id=?", (aid,)),
                   condense_at=CONDENSE_AT, lessons=len(knowledge.for_agent(a["key"])))
 
@@ -314,7 +453,7 @@ def messages(request: Request, aid: int):
     if plain:
         rows = _plain(rows)
     return tpl.TemplateResponse(request, "_messages.html", {"msgs": rows, "st": runner.state(aid), "plain": plain,
-                                                            "aid": aid, "held": plain and auth.can(request.state.user, "member") and orchestrator.held(aid)})
+                                                            "base": f"/agents/{aid}", "held": plain and auth.can(request.state.user, "member") and orchestrator.held(aid)})
 
 
 @app.post("/agents/{aid}/continue", response_class=HTMLResponse)
@@ -325,11 +464,7 @@ async def continue_held(request: Request, aid: int):
     return messages(request, aid)
 
 
-@app.post("/agents/{aid}/send", response_class=HTMLResponse)
-async def send(request: Request, aid: int, text: str = Form(""), files: list[UploadFile] = File(default=[])):
-    text = text.strip()
-    who = request.state.user
-    name = who["display"] or who["username"]
+async def _take_files(files):
     saved, refused = [], []
     for f in files:
         if f is None or not f.filename:      # the empty file field the browser sends with no file chosen
@@ -342,20 +477,35 @@ async def send(request: Request, aid: int, text: str = Form(""), files: list[Upl
             saved.append(stored)
         else:
             refused.append(why)
+    return saved, refused
+
+
+def _post(request, aid, conv, text, saved, refused):
+    """Store the human's message and set the agent to work on it."""
+    who = request.state.user
+    name = who["display"] or who["username"]
     if refused:
-        db.add_message(aid, "system", "📎 Not attached: " + "; ".join(refused))
+        db.add_message(aid, "system", "📎 Not attached: " + "; ".join(refused), conv=conv)
     if text or saved:
-        orchestrator.drop_held(aid)   # a new instruction replaces any paused step (the manager decides afresh)
-        db.add_message(aid, "user", text, user=name, attachments=saved)
+        orchestrator.drop_held(aid, conv)   # a new instruction replaces any paused step (the manager decides afresh)
+        db.add_message(aid, "user", text, user=name, attachments=saved, conv=conv)
         body = text or "(no text, see the screenshot)"
-        orchestrator.spawn(orchestrator.dispatch(aid, f"[{name}]: {body}" + uploads.prompt_note(saved, name), 0))
+        orchestrator.spawn(orchestrator.dispatch(aid, f"[{name}]: {body}" + uploads.prompt_note(saved, name), 0, conv=conv))
+
+
+@app.post("/agents/{aid}/send", response_class=HTMLResponse)
+async def send(request: Request, aid: int, text: str = Form(""), files: list[UploadFile] = File(default=[])):
+    if aid == orchestrator._manager_id():
+        return PlainTextResponse("Talk to the manager on the Chat page.", status_code=404)
+    saved, refused = await _take_files(files)
+    _post(request, aid, None, text.strip(), saved, refused)
     return messages(request, aid)
 
 
 @app.get("/uploads/{name}")
-def upload_file(name: str):
+def upload_file(request: Request, name: str):
     p = uploads.path(name)
-    if not p or not p.is_file():
+    if not p or not p.is_file() or not chats.may_see_upload(request.state.user, name):
         return PlainTextResponse("This screenshot is no longer kept.", status_code=404)
     return FileResponse(p, media_type=uploads.TYPES[p.suffix[1:]],
                         headers={"Cache-Control": "private, max-age=604800, immutable",
@@ -371,7 +521,7 @@ def stop(request: Request, aid: int):
 
 @app.post("/agents/{aid}/reset")
 def reset(request: Request, aid: int):
-    db.x("update agents set session_id=null where id=?", (aid,))
+    db.x("update agents set session_id=null, handover=null, ctx_tokens=0 where id=?", (aid,))
     db.add_message(aid, "system", f"— new conversation started by {uname(request)} (agent memory of earlier chat cleared) —")
     return RedirectResponse(f"/agents/{aid}", status_code=303)
 
@@ -472,12 +622,17 @@ def reportusage_sync():
 
 
 # ---------- approvals ----------
+# display name of the person whose conversation a row came from (null: team updates / before conversations existed)
+ASKED = ("(select coalesce(nullif(cu.display,''), cu.username) from conversations cc join users cu on cu.id=cc.user_id "
+         "where cc.id={}.conv_id)")
+
+
 @app.get("/approvals", response_class=HTMLResponse)
 def approvals(request: Request):
-    rows = db.q("""select ap.*, a.name aname, a.emoji, rc.original, rc.working, rc.status cstatus
+    rows = db.q(f"""select ap.*, {ASKED.format('ap')} asked, a.name aname, a.emoji, rc.original, rc.working, rc.status cstatus
                    from approvals ap join agents a on a.id=ap.agent_id
                    left join report_copies rc on rc.id=ap.copy_id order by (ap.status='pending') desc, ap.id desc limit 100""")
-    open_ = db.q("""select d.*, a.name aname, a.emoji from decisions d left join agents a on a.id=d.agent_id
+    open_ = db.q(f"""select d.*, {ASKED.format('d')} asked, a.name aname, a.emoji from decisions d left join agents a on a.id=d.agent_id
                     where d.status='open' order by d.kind desc, d.id""")
     for d in open_:
         d["opts"] = json.loads(d["options"]) if d["options"] else []
@@ -506,15 +661,15 @@ def _assumption_groups(items):
     return out
 
 
-def _tell_manager(text, wake):
+def _tell_manager(text, wake, conv=None):
     mid = orchestrator._manager_id()
     if not mid:
         return
     if wake:   # the answer unblocks work: the manager picks it up now
-        db.add_message(mid, "system", text)
-        orchestrator.spawn(orchestrator.dispatch(mid, text, 0))
+        db.add_message(mid, "system", text, conv=conv)
+        orchestrator.spawn(orchestrator.dispatch(mid, text, 0, conv=conv))
     else:      # no rush: handed over at the start of its next turn
-        db.note(mid, text)
+        db.note(mid, text, conv=conv)
 
 
 @app.post("/approvals/questions/{did}/answer")
@@ -523,7 +678,7 @@ async def question_answer(request: Request, did: int, answer: str = Form(...)):
     if r and answer.strip():
         decisions.answer(did, answer, uname(request), "answered on the Approvals page")
         _tell_manager(f"✅ {uname(request)} answered question #{did} ({r['text']}): {answer.strip()}. "
-                      f"Carry on with it; anything built on your recommended option may need adjusting.", wake=True)
+                      f"Carry on with it; anything built on your recommended option may need adjusting.", wake=True, conv=r["conv_id"])
     return RedirectResponse("/approvals", status_code=303)
 
 
@@ -536,24 +691,26 @@ async def assumption_decide(request: Request, did: int, decision: str = Form(...
     if decision == "reject":
         decisions.reject(did, by, note)
         _tell_manager(f"❌ {by} rejected assumption #{did} ({r['text']}){': ' + note if note else ''}. "
-                      f"Rework what depends on it.", wake=True)
+                      f"Rework what depends on it.", wake=True, conv=r["conv_id"])
     else:
         d = decisions.confirm(did, by, note, as_rule=(decision == "rule"))
         _tell_manager(f"👍 {by} confirmed assumption #{did} ({r['text']})"
-                      + (f" and made it team rule #{d['lesson_id']}" if d and d["lesson_id"] else "") + ".", wake=False)
+                      + (f" and made it team rule #{d['lesson_id']}" if d and d["lesson_id"] else "") + ".", wake=False,
+                      conv=r["conv_id"])
     return RedirectResponse("/approvals", status_code=303)
 
 
 @app.post("/approvals/assumptions/confirm-group")
 async def assumption_confirm_group(request: Request, ids: list[int] = Form(default=[]), topic: str = Form("")):
-    by, done = uname(request), []
+    by, done = uname(request), {}
     for did in ids:
-        if db.one("select 1 from decisions where id=? and kind='assumption' and status='open'", (did,)):
+        d = db.one("select conv_id from decisions where id=? and kind='assumption' and status='open'", (did,))
+        if d:
             decisions.confirm(did, by, "confirmed together with the other assumptions for this report")
-            done.append(did)
-    if done:
-        _tell_manager(f"👍 {by} confirmed all {len(done)} open assumptions for {topic or 'this request'} "
-                      f"(#{', #'.join(map(str, done))}).", wake=False)
+            done.setdefault(d["conv_id"], []).append(did)
+    for conv, nums in done.items():      # each conversation hears about its own
+        _tell_manager(f"👍 {by} confirmed all {len(nums)} open assumptions for {topic or 'this request'} "
+                      f"(#{', #'.join(map(str, nums))}).", wake=False, conv=conv)
     return RedirectResponse("/approvals", status_code=303)
 
 
@@ -601,7 +758,7 @@ def _cached(key, ttl, fn):
 
 @app.get("/publishing", response_class=HTMLResponse)
 def publishing(request: Request, msg: str = "", error: str = ""):
-    rows = db.q("""select p.*, a.name aname, a.emoji from publications p left join agents a on a.id=p.agent_id
+    rows = db.q(f"""select p.*, {ASKED.format('p')} asked, a.name aname, a.emoji from publications p left join agents a on a.id=p.agent_id
                    order by (p.status='testing') desc, p.id desc limit 100""")
     for r in rows:
         r["link"] = publish.link(r) if r["status"] in ("testing", "live") else None
@@ -622,7 +779,7 @@ async def publishing_remove(request: Request, pid: int):
         m = await asyncio.to_thread(publish.remove_test, pid, uname(request))
         p = publish.get(pid)
         if p and p["agent_id"]:
-            db.note(p["agent_id"], f"🗑 {uname(request)} removed the test copy of publication #{pid}. {m}")
+            db.note(p["agent_id"], f"🗑 {uname(request)} removed the test copy of publication #{pid}. {m}", conv=p["conv_id"])
         return RedirectResponse(f"/publishing?msg={quote(m)}", status_code=303)
     except Exception as e:
         return RedirectResponse(f"/publishing?error={quote(str(e))}", status_code=303)
@@ -693,15 +850,26 @@ def knowledge_status(request: Request, lid: int, status: str = Form(...), text: 
 def scorecard(request: Request, msg: str = ""):
     weeks = knowledge.weekly(8)
     last = db.one("select v from meta where k='last_retro'")
-    ctx_rows = db.q("select name, emoji, ctx_tokens, session_id from agents where enabled=1 order by can_delegate desc, id")
-    return render(request, "scorecard.html", weeks=weeks, per_agent=knowledge.per_agent(7), tasks=knowledge.task_rows(40),
-                  repeated=knowledge.repeated_titles(30), last_retro=int(last["v"]) if last else None, msg=msg,
+    # the manager has one context per conversation: show the biggest
+    ctx_rows = db.q("""select name, emoji, max(coalesce(ctx_tokens,0), coalesce((select max(c.ctx_tokens) from conversations c
+                       where c.agent_id=agents.id and c.deleted is null and c.session_id is not null),0)) ctx_tokens
+                       from agents where enabled=1 order by can_delegate desc, id""")
+    u = request.state.user
+    cond, args = chats.visible_sql(u, "t.conv_id")
+    mine = {t["id"] for t in db.q(f"select t.id from tasks t where {cond}", args)}      # other people's stay private
+    task_rows = [t for t in knowledge.task_rows(200) if t["id"] in mine][:40]
+    repeated = [g for g in knowledge.repeated_titles(30) if all(t["id"] in mine for t in g)]
+    return render(request, "scorecard.html", weeks=weeks, per_agent=knowledge.per_agent(7), tasks=task_rows,
+                  repeated=repeated, last_retro=int(last["v"]) if last else None, msg=msg,
                   retro_days=RETRO_DAYS, ctx_rows=ctx_rows, condense_at=CONDENSE_AT,
                   wmax=max([w["avg_tokens"] for w in weeks] + [1]))
 
 
 @app.post("/tasks/{tid}/rate")
 def task_rate(request: Request, tid: int, rating: int = Form(...), note: str = Form(""), back: str = Form("/scorecard")):
+    cond, args = chats.visible_sql(request.state.user, "t.conv_id")
+    if not db.one(f"select 1 from tasks t where t.id=? and {cond}", (tid, *args)):
+        return PlainTextResponse("No such task.", status_code=404)
     lid = orchestrator.rate_task(tid, 1 if rating > 0 else -1, note.strip(), uname(request))
     m = f"Task #{tid} rated." + (f" Lesson draft #{lid} created from your note (approve it on Team knowledge)." if lid else "")
     back = back if back.startswith("/") and not back.startswith("//") else "/scorecard"
@@ -724,9 +892,10 @@ async def agent_condense(request: Request, aid: int):
 # ---------- tasks / copies / usage ----------
 @app.get("/tasks", response_class=HTMLResponse)
 def tasks(request: Request):
-    rows = db.q("""select t.*, a.name aname, a.emoji, f.name fname from tasks t
-                   join agents a on a.id=t.to_agent left join agents f on f.id=t.from_agent
-                   order by t.id desc limit 100""")
+    cond, args = chats.visible_sql(request.state.user, "t.conv_id")
+    rows = db.q(f"""select t.*, {ASKED.format('t')} asked, a.name aname, a.emoji, f.name fname from tasks t
+                    join agents a on a.id=t.to_agent left join agents f on f.id=t.from_agent
+                    where {cond} order by t.id desc limit 100""", args)
     return render(request, "tasks.html", rows=rows)
 
 

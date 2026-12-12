@@ -146,3 +146,21 @@ form.send{display:block}
 .asm-low summary{color:var(--mute);font-size:12.5px}
 .asm-low[open] summary{margin-bottom:2px}
 details.hist{margin-top:22px}details.hist>summary{margin-bottom:10px}
+/* conversations */
+.convs{width:218px;flex:none;display:flex;flex-direction:column;gap:8px;min-height:0;border-right:1px solid var(--line);padding-right:14px}
+.newchat{text-align:center}
+.convs form{margin:0}.convs input[type=search]{padding:6px 9px;font-size:13px}
+.everyone{display:flex;align-items:center;gap:6px;margin:6px 2px 0;font-size:12px;cursor:pointer}
+#convlist{flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin}
+.conv{display:block;position:relative;padding:6px 20px 6px 9px;border-radius:8px;color:var(--text)}
+.conv:hover,.conv.on{background:var(--panel2)}
+.conv .ct{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv .cm{display:block;font-size:11.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.conv .dot{position:absolute;right:7px;top:12px}.dot.new{background:var(--acc)}
+.csec{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--mute);margin:12px 8px 3px}
+.cnone{font-size:12.5px;color:var(--mute);padding:6px 9px}
+.convhead{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.convhead h2{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.convhead form{margin:0;flex:none}.convhead button{padding:3px 8px;font-size:12px}
+.bar-note{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}.bar-note form{margin:0}
+@media(max-width:1180px){.chatwrap:has(.convs){gap:12px}.convs{width:180px;padding-right:10px}.chatwrap:has(.convs) .side{width:200px}}

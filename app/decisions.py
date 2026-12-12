@@ -69,7 +69,13 @@ def set_user_mode(user_id, mode):
 
 
 def mode():
-    """The mode in force: that of the human who last wrote to the manager (they are who the team works for now)."""
+    """The mode in force: that of the person whose conversation this is; outside one, of the human who last wrote to
+    the manager."""
+    if db.CONV.get():
+        from . import chats
+        who = chats.requester(db.CONV.get())
+        if who:
+            return user_mode(who)
     last = db.one("""select m.user from messages m join agents a on a.id=m.agent_id
                      where a.can_delegate=1 and m.role='user' and m.task_id is null and m.user is not null
                      order by m.id desc limit 1""")
@@ -154,9 +160,10 @@ def assume(d, agent_id, task_id=None, m=None, _checked=False):
     dup = _dup("assumption", topic, text)
     if dup:
         return dup["id"]
-    return db.x("""insert into decisions(kind,topic,text,basis,risk,agent_id,task_id,created)
-                   values('assumption',?,?,?,?,?,?,?)""",
-                (topic, text[:1000], _text(d, "basis", "why")[:600], _risk(d.get("risk")), agent_id, task_id, db.now()))
+    return db.x("""insert into decisions(kind,topic,text,basis,risk,agent_id,task_id,created,conv_id)
+                   values('assumption',?,?,?,?,?,?,?,?)""",
+                (topic, text[:1000], _text(d, "basis", "why")[:600], _risk(d.get("risk")), agent_id, task_id, db.now(),
+                 db.CONV.get()))
 
 
 def ask(d, agent, task_id=None, m=None):
@@ -183,23 +190,26 @@ def ask(d, agent, task_id=None, m=None):
     dup = _dup("question", topic, text)
     if dup:
         return "asked", dup["id"], f"❓ Question #{dup['id']} is already waiting for the human."
-    n = db.one("select count(*) n from decisions where kind='question' and status='open'")["n"]
+    n = db.one("select count(*) n from decisions where kind='question' and status='open' and conv_id is ?",
+               (db.CONV.get(),))["n"]
     if n >= MODES[m]["max_open"]:
         return "refused", None, (f"Question not raised: {n} questions are already waiting. Build on your recommended "
                                  f"option (record an assumption) or fold it into an open question.")
     opts = d.get("options")
-    qid = db.x("""insert into decisions(kind,topic,text,basis,risk,options,recommend,blocking,agent_id,task_id,created)
-                  values('question',?,?,?,?,?,?,?,?,?,?)""",
+    qid = db.x("""insert into decisions(kind,topic,text,basis,risk,options,recommend,blocking,agent_id,task_id,created,conv_id)
+                  values('question',?,?,?,?,?,?,?,?,?,?,?)""",
                (topic, text[:1000], _text(d, "why", "basis")[:600], _risk(d.get("risk")),
                 json.dumps(opts) if isinstance(opts, list) else None, rec[:300] or None,
-                1 if d.get("blocking") else 0, agent["id"], task_id, db.now()))
+                1 if d.get("blocking") else 0, agent["id"], task_id, db.now(), db.CONV.get()))
     return "asked", qid, (f"❓ Question #{qid} is waiting for the human (Approvals page). Keep working on everything "
                           f"that doesn't depend on the answer.")
 
 
 def _human_words_since(agent_id, ts):
+    """The human's latest words in THIS conversation (someone else's chat proves nothing about this one)."""
     return db.one("""select content, user from messages where agent_id=? and role='user' and task_id is null
-                     and user is not null and ts>=? order by id desc limit 1""", (agent_id, ts))
+                     and user is not null and ts>=? and conv_id is ? order by id desc limit 1""",
+                  (agent_id, ts, db.CONV.get()))
 
 
 def record(d, agent_id):
@@ -264,11 +274,14 @@ def reject(aid, by, note="", evidence=""):
 
 
 def open_items(topic=None):
-    sql = "select * from decisions where status='open'"
-    args = ()
+    """Open items for a topic (from any conversation: a report's assumptions matter whoever asked), or else those of
+    the current conversation, so one person's request never brings up another's."""
+    sql, args, conv = "select * from decisions where status='open'", (), db.CONV.get()
     if topic:
-        sql += " and (lower(topic)=lower(?) or topic='')"
-        args = (topic,)
+        sql += " and (lower(topic)=lower(?) or (topic='' and (? is null or conv_id=?)))"
+        args = (topic, conv, conv)
+    elif conv:
+        sql, args = sql + " and conv_id=?", (conv,)
     return db.q(sql + " order by kind desc, id", args)
 
 

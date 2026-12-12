@@ -12,7 +12,7 @@
 <div class="card" style="margin-bottom:12px">
   <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
     <h3>#{{ r.id }} {{ r.name or r.title }}</h3><span class="pill {{ {'testing':'running','live':'done','removed':'queued','failed':'error'}.get(r.status, r.status) }}">{{ r.status }}</span></div>
-  <div class="role">{{ r.emoji }} {{ r.aname or 'system' }} · {{ r.created|ago }}{% if r.replaces %} · change to live report <b>{{ r.replaces }}</b>{% endif %}</div>
+  <div class="role">{{ r.emoji }} {{ r.aname or 'system' }} · {{ r.created|ago }}{% if r.asked %} · asked by <b>{{ r.asked }}</b>{% endif %}{% if r.replaces %} · change to live report <b>{{ r.replaces }}</b>{% endif %}</div>
   {% if r.link %}<div style="margin:8px 0">🔗 <a href="{{ r.link }}" target="_blank" rel="noopener">{{ 'Open live report' if r.status=='live' else 'Open test link' }}</a>
     <span class="role" style="word-break:break-all"> {{ r.final_path if r.status=='live' else r.test_path }}</span></div>{% endif %}
   {% if r.status=='testing' %}<div class="kv"><span>Test runs</span><b>{% if r.runs %}{{ r.runs }} run(s) by {{ r.users }}{% if r.errors %} · <span style="color:var(--bad)">{{ r.errors }} failed</span>{% endif %} · last {{ r.last_run }}{% else %}not run yet{% endif %}</b></div>{% endif %}

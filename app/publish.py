@@ -177,9 +177,10 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
             number = sug["number"]
     mapping, ds_problems = _map_datasources(server, summary)
     copy = reports.open_copy_for(p)
-    pid = db.x("""insert into publications(server,file,title,number,final_folder,replaces,status,agent_id,created,copy_id)
-                  values(?,?,?,?,?,?,'publishing',?,?,?)""",
-               (server, str(p), title, number, final_folder, replaces, agent_id, db.now(), copy and copy["id"]))
+    pid = db.x("""insert into publications(server,file,title,number,final_folder,replaces,status,agent_id,created,copy_id,conv_id)
+                  values(?,?,?,?,?,?,'publishing',?,?,?,?)""",
+               (server, str(p), title, number, final_folder, replaces, agent_id, db.now(), copy and copy["id"],
+                db.CONV.get()))
     if replaces:
         test_name = f"{name} (TEST {pid})"
     elif number:
@@ -402,7 +403,7 @@ def watch():
                 if any(r[3] != "rsSuccess" for r in new):
                     msg += ("\nFailing runs: the report server only logs the status code. Ask the tester for the "
                             "on-screen error text, or have the team re-check the dataset SQL for that company.")
-                db.note(p["agent_id"] or _manager_id(), msg)
+                db.note(p["agent_id"] or _manager_id(), msg, conv=p["conv_id"])
             db.x("update publications set runs=?, errors=?, users=?, last_run=?, last_check=? where id=?",
                  (len(mine), errors, ", ".join(users),
                   mine[-1][2].isoformat(sep=" ", timespec="seconds") if mine else p["last_run"], db.now(), p["id"]))

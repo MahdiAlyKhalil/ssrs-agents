@@ -72,6 +72,11 @@ Admins can add more agents from the UI.
 ## Features
 
 - **Chat UI (HTMX).** The manager speaks plain business English; delegation and plumbing are hidden from the human. Auto-delegation depth is capped and pauses with a ▶ Continue button.
+- **Private conversations:** everyone has their own chats with the manager, each with its own agent memory, so requests never mix.
+  - New chat, search, rename, share with the team (read-only for others), and delete with undo: a deleted chat is erased after `CHAT_TRASH_DAYS`.
+  - Admins can open any chat, and the page says so. The other agents' logs and the SQL audit log are admin-only.
+  - Test links, finished tasks and approval results go back to the chat that asked. Approvals and publications stay visible to the team and show who asked.
+  - Different chats run in parallel (up to `MAX_PARALLEL` agent runs in total).
 - **Screenshots in chat:** attach up to 4 images per message with the 📎 button, Ctrl+V or drag-and-drop. Show the team a wrong total, a layout you want or an error dialog.
   - The agent opens them with its Read tool, so this stays on the subscription.
   - The manager has no file tools; for a message with screenshots it gets Read for that run only, and `guard.py` confines it to the uploads folder.
@@ -149,6 +154,7 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `RETRO_DAYS` | 7 | weekly retro (0 = off) |
 | `AUTONOMY` | autonomous | default autonomy mode for users who haven't chosen one (consultative / balanced / autonomous) |
 | `UPLOAD_DAYS` / `UPLOAD_MAX_MB` | 30 / 5 | how long chat screenshots are kept (0 = forever) / size limit per image |
+| `CHAT_TRASH_DAYS` | 30 | days until a deleted chat is erased for good |
 | `HOST` / `PORT` | 127.0.0.1 / 8700 | bind address |
 
 ## Code map
@@ -160,6 +166,7 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `app/runner.py` | Runs `claude -p` per agent with its tools, MCP config and hooks |
 | `app/mcp_tools.py` | Stdio MCP server: report, RDL, SQL and preview tools |
 | `app/guard.py` | PreToolUse hook: write allowlist, big-RDL read guard, screenshot-only reads for the manager |
+| `app/chats.py` | Conversations: who may see and write what, sharing, delete and erase, migration of the old shared chat |
 | `app/uploads.py` | Chat screenshots: type check, storage, cleanup |
 | `app/reports.py` | Copy-first working copies and promotion |
 | `app/publish.py`, `app/ssrs.py` | Report-server publishing, smoke renders and previews (SOAP and URL access) |
@@ -176,4 +183,4 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 
 ## Roles
 
-viewer (read) < member (chat, working copies) < approver (+ approve promotions and go-lives) < admin (+ agents, users, reindex)
+viewer (read) < member (own chats, working copies) < approver (+ approve promotions and go-lives) < admin (+ agents, users, reindex, everyone's chats, agent and SQL logs)

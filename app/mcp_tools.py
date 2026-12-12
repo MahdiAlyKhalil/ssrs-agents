@@ -292,7 +292,8 @@ def call(name, a):
         lid = knowledge.propose(a["text"], a.get("for_agents") or "*", a.get("tags") or "", "agent",
                                 ag["id"] if ag else None)
         if ag:
-            db.add_message(ag["id"], "system", f"💡 Lesson #{lid} proposed (waiting for a human): {a['text']}")
+            db.add_message(ag["id"], "system", f"💡 Lesson #{lid} proposed (waiting for a human): {a['text']}",
+                           conv=int(os.environ.get("AGENT_CONV") or 0) or None)
         return {"lesson_id": lid, "status": "proposed: a human approves it on the Knowledge page"}
     if name == "preview_report":
         from app import publish

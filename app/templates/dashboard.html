@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block body %}
 <h2>Team overview</h2>
-<div class="sub">Talk to <b>Marcus</b> (manager); he assigns work to the rest. Runs on your Claude subscription — no API billing.</div>
+<div class="sub">Talk to <b><a href="/chat">Marcus</a></b> (manager), who assigns work to the rest. Runs on your Claude subscription — no API billing.</div>
 <div class="grid" style="margin-bottom:18px">
   <div class="card"><div class="role">Tokens today (in+cache write / out)</div><div class="big">{{ usage.inp|k }} / {{ usage.outp|k }}</div><div class="role">{{ usage.runs }} runs · {{ usage.cr|k }} cache-read</div></div>
   <a class="card" href="/approvals" style="color:inherit"><div class="role">Waiting for you</div><div class="big">{{ pending }}</div><div class="role">{{ approvals|length }} approval{{ 's' if approvals|length != 1 }}{% if pending > approvals|length %} · {{ pending - approvals|length }} question{{ 's' if pending - approvals|length != 1 }}{% endif %} · <span style="color:var(--acc)">open →</span></div></a>
@@ -9,11 +9,12 @@
 </div>
 <div class="grid" id="team" hx-get="/" hx-select="#team>*" hx-trigger="every 4s" hx-swap="innerHTML">
 {% for a in agents %}
-  <a href="/agents/{{ a.id }}" class="card {{ 'mgr' if a.can_delegate }}" style="color:inherit">
+  {% set to = '/chat' if a.can_delegate else ('/agents/' ~ a.id if can('admin') else '') %}
+  <{{ 'a href=' ~ to if to else 'div' }} class="card {{ 'mgr' if a.can_delegate }}" style="color:inherit">
     <div style="display:flex;justify-content:space-between;align-items:flex-start"><span style="font-size:26px">{{ a.emoji }}</span><span class="pill {{ a.st.status }}">{{ a.st.status }}</span></div>
     <h3>{{ a.name }}</h3><div class="role">{{ a.title }} · {{ a.model }}</div>
     <div class="role" style="margin-top:6px;min-height:18px">{{ a.st.activity }}</div>
-  </a>
+  </{{ 'a' if to else 'div' }}>
 {% endfor %}
 </div>
 <div class="row" style="margin-top:22px">

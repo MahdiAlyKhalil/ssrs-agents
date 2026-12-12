@@ -1,6 +1,11 @@
+import contextvars
 import sqlite3
 import time
 from .config import DB_PATH
+
+# The conversation the current work belongs to. orchestrator sets it when a run starts; asyncio tasks and worker threads
+# inherit it, so messages, tasks, approvals and notes created along the way go back to the person who asked.
+CONV = contextvars.ContextVar("conv", default=None)
 
 SCHEMA = """
 create table if not exists agents(
@@ -113,6 +118,12 @@ MIGRATIONS = [  # (table, column, declaration) — added if missing
     ("users", "autonomy", "text"),               # consultative | balanced | autonomous (null = site default)
     ("messages", "attachments", "text"),          # JSON list of screenshot names in data/uploads
     ("publications", "copy_id", "integer"),       # the working copy a fix was published from (share file follows)
+    ("messages", "conv_id", "integer"),           # conversation it belongs to (app/chats.py); null = chat with a worker
+    ("tasks", "conv_id", "integer"),
+    ("approvals", "conv_id", "integer"),
+    ("decisions", "conv_id", "integer"),
+    ("publications", "conv_id", "integer"),
+    ("agent_notes", "conv_id", "integer"),
 ]
 
 LEARN_SCHEMA = """
@@ -159,6 +170,20 @@ create table if not exists report_numbers(        -- numbers handed out by the p
   number text primary key, name text, publication_id integer, reserved integer, folder text);
 """
 
+CHATS_SCHEMA = """
+create table if not exists conversations(        -- see app/chats.py
+  id integer primary key autoincrement,
+  user_id integer,                                -- owner (null for team / archive)
+  agent_id integer not null,
+  kind text not null default 'chat',              -- chat | team | archive
+  title text not null default '',
+  shared integer not null default 0,
+  session_id text, handover text, ctx_tokens integer not null default 0,   -- the agent's memory of THIS conversation
+  last_msg integer not null default 0, seen_msg integer not null default 0,  -- unread marker for the owner
+  created integer, updated integer, deleted integer, purged integer not null default 0);
+create index if not exists ix_conv_user on conversations(user_id, updated);
+"""
+
 
 def init():
     with conn() as c:
@@ -166,10 +191,12 @@ def init():
         c.executescript(PUBLISH_SCHEMA)
         c.executescript(LEARN_SCHEMA)
         c.executescript(DECISIONS_SCHEMA)
+        c.executescript(CHATS_SCHEMA)
         for table, col, decl in MIGRATIONS:
             cols = {r[1] for r in c.execute(f"pragma table_info({table})")}
             if col not in cols:
                 c.execute(f"alter table {table} add column {col} {decl}")
+        c.execute("create index if not exists ix_msg_conv on messages(conv_id, id)")
 
 
 def q(sql, args=()):
@@ -199,20 +226,44 @@ def now():
     return int(time.time())
 
 
-def note(agent_id, text):
-    """Show `text` in the agent's chat now AND give it to the agent at the start of its next turn."""
-    add_message(agent_id, "system", text)
-    x("insert into agent_notes(agent_id,text,ts) values(?,?,?)", (agent_id, text, now()))
+def team_conv(agent_id):
+    """The manager's "Team updates" conversation (None for every other agent)."""
+    r = one("select id from conversations where kind='team' and agent_id=?", (agent_id,))
+    return r["id"] if r else None
 
 
-def take_notes(agent_id):
-    rows = q("select id, text from agent_notes where agent_id=? and delivered=0 order by id", (agent_id,))
+def resolve_conv(agent_id, conv=None):
+    """Where something for this agent goes: the given (or current) conversation. The manager has no chat outside a
+    conversation, so anything without one, or whose conversation was deleted, goes to Team updates."""
+    conv = conv or CONV.get()
+    if conv and not one("select 1 from conversations where id=? and (deleted is not null or purged=1)", (conv,)):
+        return conv
+    return team_conv(agent_id) or conv
+
+
+def note(agent_id, text, conv=None):
+    """Show `text` in the agent's chat now AND give it to the agent at the start of its next turn there."""
+    conv = resolve_conv(agent_id, conv)
+    add_message(agent_id, "system", text, conv=conv, notify=True)
+    x("insert into agent_notes(agent_id,text,ts,conv_id) values(?,?,?,?)", (agent_id, text, now(), conv))
+
+
+def take_notes(agent_id, conv=None):
+    sql, args = "select id, text from agent_notes where agent_id=? and delivered=0", (agent_id,)
+    if team_conv(agent_id):       # the manager: only this conversation's notes
+        sql, args = sql + " and conv_id is ?", (agent_id, resolve_conv(agent_id, conv))
+    rows = q(sql + " order by id", args)
     if rows:
         x(f"update agent_notes set delivered=1 where id in ({','.join(str(r['id']) for r in rows)})")
     return [r["text"] for r in rows]
 
 
-def add_message(agent_id, role, content, task_id=None, user=None, attachments=None):
+def add_message(agent_id, role, content, task_id=None, user=None, attachments=None, conv=None, notify=False):
     import json
-    return x("insert into messages(agent_id,role,content,task_id,ts,user,attachments) values(?,?,?,?,?,?,?)",
-             (agent_id, role, content, task_id, now(), user, json.dumps(attachments) if attachments else None))
+    conv = resolve_conv(agent_id, conv)
+    mid = x("insert into messages(agent_id,role,content,task_id,ts,user,attachments,conv_id) values(?,?,?,?,?,?,?,?)",
+            (agent_id, role, content, task_id, now(), user, json.dumps(attachments) if attachments else None, conv))
+    if conv and role in ("user", "assistant", "system"):
+        x("update conversations set updated=?, last_msg=case when ? then ? else last_msg end where id=? and agent_id=?",
+          (now(), 1 if notify or role == "assistant" else 0, mid, conv, agent_id))
+    return mid

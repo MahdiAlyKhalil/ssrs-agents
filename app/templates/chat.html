@@ -1,0 +1,54 @@
+{% extends "base.html" %}{% block body %}
+{% set cid = conv.id if conv else 0 %}
+<div class="chatwrap">
+  <div class="convs">
+    <a class="btn newchat" href="/chat/new">＋ New chat</a>
+    <form id="convf" onsubmit="return false">
+      <input type="search" name="q" placeholder="Search chats" autocomplete="off" aria-label="Search chats"
+             hx-get="/chat/list?current={{ cid }}" hx-include="#convf" hx-trigger="input changed delay:300ms, search" hx-target="#convlist">
+      {% if can('admin') %}<label class="everyone"><input type="checkbox" name="everyone" value="1" {{ 'checked' if everyone }}
+             hx-get="/chat/list?current={{ cid }}" hx-include="#convf" hx-trigger="change" hx-target="#convlist"> Show everyone's chats</label>{% endif %}
+    </form>
+    <div id="convlist" hx-get="/chat/list?current={{ cid }}" hx-include="#convf" hx-trigger="every 4s" hx-swap="innerHTML">{% include "_chatlist.html" %}</div>
+  </div>
+  <div class="chat">
+    <div class="convhead">
+      <h2 title="{{ conv.title if conv }}">{{ conv.title if conv else 'New chat with ' ~ agent.name }}</h2>
+      {% if owns and not conv.deleted %}
+      <form method="post" action="/chat/{{ cid }}/rename" onsubmit="const t=prompt('Name of this chat', this.title.value); if(!t) return false; this.title.value=t">
+        <input type="hidden" name="title" value="{{ conv.title }}"><button class="ghost" title="Rename this chat" aria-label="Rename this chat">✏️</button></form>{% endif %}
+    </div>
+    {% if conv and conv.deleted %}<div class="note bar-note">This chat is deleted. It is erased for good {{ trash_days }} days after you deleted it.
+      {% if owns %}<form method="post" action="/chat/{{ cid }}/restore"><button>Restore</button></form>{% endif %}</div>
+    {% elif conv and conv.kind == 'archive' %}<div class="note bar-note">The shared chat from before everyone had their own. Read-only.</div>
+    {% elif conv and conv.kind == 'team' %}<div class="note bar-note">Everyone can read this: weekly retro, and results that don't belong to anyone's open chat.</div>
+    {% elif conv and not owns %}<div class="note bar-note">{{ conv.owner }}'s chat{{ ', shared with the team' if conv.shared else ' (private; you can open it because you are an admin)' }}. Read-only.</div>{% endif %}
+    {% if conv %}<div id="msgs" hx-get="/chat/{{ cid }}/messages" hx-trigger="load, every 2s" hx-swap="innerHTML"></div>
+    {% else %}<div id="msgs"><div class="empty">Ask for a report in plain words, e.g. <i>"We need sales by brand for every company, this year vs last."</i><br><br>
+      {{ agent.name }} starts fresh here and doesn't remember your other chats. Only you and the admins can see it, unless you share it.</div></div>{% endif %}
+    {% set post_url = '/chat/' ~ cid ~ '/send' if conv else '/chat/send' %}
+    {% set readonly_note = 'Restore this chat to write in it.' if conv and conv.deleted and owns else 'You can read this chat but not write in it.' %}
+    {% include "_composer.html" %}
+  </div>
+  <div class="side">
+    {% include "_autonomy.html" %}
+    {% if conv and writable %}
+    <div class="actions">
+      <button class="ghost" hx-post="/chat/{{ cid }}/stop" hx-swap="none" title="Stop everything running for this chat: {{ agent.name }} and the team's tasks">⏹ Stop</button>
+      <form method="post" action="/chat/{{ cid }}/condense"><button class="ghost" title="Summarise the chat into a short handover and continue from it (automatic above {{ condense_at|k }} tokens; now {{ (conv.ctx_tokens or 0)|k }})">🗜 Condense</button></form>
+      {% if owns %}
+      <form method="post" action="/chat/{{ cid }}/{{ 'unshare' if conv.shared else 'share' }}"><button class="ghost" title="{{ 'Make it private again' if conv.shared else 'Let the whole team read this chat (they cannot write in it)' }}">{{ '🔒 Unshare' if conv.shared else '👥 Share' }}</button></form>
+      <form method="post" action="/chat/{{ cid }}/delete" onsubmit="return confirm('Delete this chat?\n\nAnything still running for it is stopped. You can restore it for {{ trash_days }} days. Reports, approvals and tasks it produced are kept.')"><button class="ghost" title="Delete this chat">🗑 Delete</button></form>{% endif %}
+    </div>{% endif %}
+    {% if owns and not conv.deleted %}<div class="side-note role">{{ 'Shared: everyone can read this chat.' if conv.shared else 'Private: only you and the admins can see this chat.' }}</div>{% endif %}
+  </div>
+</div>
+<script>
+// the list refreshes itself: keep folded sections the way the user left them
+(()=>{ const l=document.getElementById('convlist'); let open=new Set();
+  l.addEventListener('htmx:beforeSwap',()=>{ open=new Set([...l.querySelectorAll('details[open]')].map(d=>d.dataset.k)) });
+  l.addEventListener('htmx:afterSwap',()=>{ l.querySelectorAll('details').forEach(d=>{ if(open.has(d.dataset.k)) d.open=true }) });
+  document.getElementById('convf').addEventListener('keydown',e=>{ if(e.key==='Enter') e.preventDefault() }); })();
+</script>
+{% include "_chatjs.html" %}
+{% endblock %}

@@ -37,8 +37,8 @@
   </div>
   <div class="card">
     <h3>🗜 Chat context</h3>
-    <div class="role">Re-read on every reply. Condensed automatically above {{ condense_at|k }}.</div>
-    {% for a in ctx_rows %}<div class="kv"><span>{{ a.emoji }} {{ a.name }}</span><b>{{ (a.ctx_tokens or 0)|k if a.session_id else 'fresh' }}</b></div>{% endfor %}
+    <div class="role">Re-read on every reply (Marcus: the biggest chat). Condensed automatically above {{ condense_at|k }}.</div>
+    {% for a in ctx_rows %}<div class="kv"><span>{{ a.emoji }} {{ a.name }}</span><b>{{ a.ctx_tokens|k if a.ctx_tokens else 'fresh' }}</b></div>{% endfor %}
   </div>
   {% if repeated %}<div class="card">
     <h3>🔁 Asked more than once (30 days)</h3>

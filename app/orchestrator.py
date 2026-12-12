@@ -6,7 +6,7 @@ import re
 import time
 import uuid
 
-from . import db, decisions, knowledge, rdl, reports, runner
+from . import chats, db, decisions, knowledge, rdl, reports, runner
 from .config import MAX_DEPTH, CONDENSE_AT, TASK_MODELS
 
 BLOCK = re.compile(r"```(delegate|approval|publish|lesson|assumption|question|decision)[ \t]*\r?\n(.*?)```", re.S)
@@ -19,21 +19,31 @@ def spawn(coro):
     t.add_done_callback(_bg.discard)
 
 
-async def dispatch(agent_id, prompt, depth=0, task_id=None):
-    """Run an agent, store its reply, and route any control blocks in it."""
+async def dispatch(agent_id, prompt, depth=0, task_id=None, conv=None):
+    """Run an agent in a conversation, store its reply there, and route any control blocks in it."""
+    conv = db.resolve_conv(agent_id, conv)
+    token = db.CONV.set(conv)
+    try:
+        return await _dispatch(agent_id, prompt, depth, task_id, conv)
+    finally:
+        db.CONV.reset(token)
+
+
+async def _dispatch(agent_id, prompt, depth, task_id, conv):
     notes = db.take_notes(agent_id)
     if notes:
         prompt = "[Platform notes since your last turn]\n" + "\n\n".join(notes) + "\n[End of notes]\n\n" + prompt
     ag = db.one("select can_delegate from agents where id=?", (agent_id,))
     if ag and ag["can_delegate"]:
         prompt = decisions.manager_context() + prompt   # open assumptions/questions + recent human decisions
-    text, err = await runner.run_agent(agent_id, prompt, task_id)
+    text, err = await runner.run_agent(agent_id, prompt, task_id, conv=conv)
+    if err and text == runner.STOPPED:
+        return text, err       # the human pressed Stop; the chat already says so
     db.add_message(agent_id, "system" if err else "assistant", ("⚠ " + text) if err else text, task_id)
     if not err:
         await route(agent_id, text, depth, task_id=task_id)
-    a = db.one("select ctx_tokens from agents where id=?", (agent_id,))
-    if a and (a["ctx_tokens"] or 0) > CONDENSE_AT:
-        spawn(runner.condense(agent_id))   # chat got big: every later turn would re-read all of it
+    if (runner.session(agent_id, conv)["ctx_tokens"] or 0) > CONDENSE_AT:
+        spawn(runner.condense(agent_id, conv))   # chat got big: every later turn would re-read all of it
     return text, err
 
 
@@ -117,28 +127,37 @@ async def route(agent_id, text, depth, from_task=False, task_id=None):
             _approval(agent, data)
 
 
-def held(agent_id):
-    v = db.one("select v from meta where k=?", (f"held_{agent_id}",))
+def _held_key(agent_id, conv=None):
+    conv = conv or db.CONV.get()
+    return f"held_{agent_id}_{conv}" if conv else f"held_{agent_id}"
+
+
+def held(agent_id, conv=None):
+    v = db.one("select v from meta where k=?", (_held_key(agent_id, conv),))
     return json.loads(v["v"]) if v else None
 
 
-def drop_held(agent_id):
-    db.x("delete from meta where k=?", (f"held_{agent_id}",))
+def drop_held(agent_id, conv=None):
+    db.x("delete from meta where k=?", (_held_key(agent_id, conv),))
 
 
-async def continue_held(agent_id, by):
-    items = held(agent_id)
-    drop_held(agent_id)
-    manager = db.one("select * from agents where id=?", (agent_id,))
-    if items and manager:
-        db.add_message(agent_id, "system", f"▶ {by} said continue.")
-        await _delegate(manager, items, 0)
+async def continue_held(agent_id, by, conv=None):
+    token = db.CONV.set(conv)
+    try:
+        items = held(agent_id)
+        drop_held(agent_id)
+        manager = db.one("select * from agents where id=?", (agent_id,))
+        if items and manager:
+            db.add_message(agent_id, "system", f"▶ {by} said continue.")
+            await _delegate(manager, items, 0)
+    finally:
+        db.CONV.reset(token)
 
 
 async def _delegate(manager, items, depth):
     if depth >= MAX_DEPTH:
         # hold the next step instead of dropping it; the human resumes it with one click (Continue button)
-        db.x("insert or replace into meta values(?,?)", (f"held_{manager['id']}", json.dumps(items)))
+        db.x("insert or replace into meta values(?,?)", (_held_key(manager["id"]), json.dumps(items)))
         steps = "; ".join(str(it.get("title", "next step")) for it in items if isinstance(it, dict))
         db.add_message(manager["id"], "system",
                        f"⏸ Paused for your OK. The team has done {MAX_DEPTH} rounds of work since your last message, "
@@ -158,6 +177,9 @@ async def _delegate(manager, items, depth):
         if orig:
             try:
                 c = reports.make_copy(orig, manager["id"])
+                who = chats.requester(db.CONV.get())
+                if who:
+                    db.x("update report_copies set requested_by_user=? where id=?", (who["username"], c["id"]))
                 instr += (f"\n\n--- SYSTEM ---\nWorking copy #{c['id']} created. EDIT ONLY: {c['working']}\n"
                           f"Original (read-only, never touch): {c['original']}\n"
                           f"When done, report back to the manager. Do NOT raise an approval yourself: the manager has "
@@ -168,9 +190,9 @@ async def _delegate(manager, items, depth):
                 continue
         model = str(it.get("model") or "").lower()
         model = model if model in TASK_MODELS else target["model"]
-        tid = db.x("""insert into tasks(batch,depth,from_agent,to_agent,title,instructions,created,model)
-                      values(?,?,?,?,?,?,?,?)""",
-                   (batch, depth, manager["id"], target["id"], str(it.get("title", "Task"))[:200], instr, db.now(), model))
+        tid = db.x("""insert into tasks(batch,depth,from_agent,to_agent,title,instructions,created,model,conv_id)
+                      values(?,?,?,?,?,?,?,?,?)""",
+                   (batch, depth, manager["id"], target["id"], str(it.get("title", "Task"))[:200], instr, db.now(), model, db.CONV.get()))
         created.append(tid)
         db.add_message(manager["id"], "system", f"➡ Task #{tid} assigned to {target['name']}"
                        f"{' (' + model + ')' if model != target['model'] else ''}: {it.get('title', '')}")
@@ -180,19 +202,42 @@ async def _delegate(manager, items, depth):
 
 async def _run_task(tid):
     t = db.one("select * from tasks where id=?", (tid,))
+    if t["status"] != "queued":      # its conversation was stopped before it began
+        return
+    db.CONV.set(t["conv_id"])        # (each task runs in its own asyncio task, so nothing to reset)
     db.x("update tasks set status='running' where id=?", (tid,))
     prompt = f"TASK #{tid} — {t['title']}\n\n{t['instructions']}\n\n{decisions.mode_line(for_manager=False)}"
     db.add_message(t["to_agent"], "user", prompt, tid)
     text, err = await _task_turn(t, prompt)
+    if err and text == runner.STOPPED:
+        return                       # stopped by the human: don't wake the manager with a half-done batch
     db.x("update tasks set status=?, result=?, finished=? where id=?",
          ("error" if err else "done", text, db.now(), tid))
     await _batch_check(t)
+
+
+def recover():
+    """At startup: tasks a restart cut off would look busy forever. Close them and say so where they were asked."""
+    cut = db.q("select * from tasks where status in ('queued','running')")
+    groups = {}
+    for t in cut:
+        db.x("update tasks set status='error', result='Interrupted: the server restarted.', finished=? where id=?",
+             (db.now(), t["id"]))
+        groups.setdefault((t["from_agent"], t["conv_id"]), []).append(f"#{t['id']} {t['title']}")
+    for (mgr, conv), titles in groups.items():
+        if mgr:
+            db.note(mgr, f"⚠ The server restarted while the team was working on: {'; '.join(titles)}. "
+                         "That work stopped. Reply \"continue\" to pick it up again.", conv=conv)
+    return len(cut)
 
 
 async def _task_turn(t, prompt):
     # Fresh, one-off session per task: the brief + team knowledge is all it needs, and it doesn't drag (or grow)
     # the agent's chat history. Saves most of the re-read context tokens.
     text, err = await runner.run_agent(t["to_agent"], prompt, t["id"], fresh=True, model=t.get("model"))
+    if err and text == runner.STOPPED:
+        db.add_message(t["to_agent"], "system", "⏹ Stopped.", t["id"])
+        return text, err
     db.add_message(t["to_agent"], "system" if err else "assistant", ("⚠ " + text) if err else text, t["id"])
     if not err:
         await route(t["to_agent"], text, t["depth"] + 1, from_task=True, task_id=t["id"])
@@ -212,7 +257,7 @@ async def _batch_check(t):
              "made' and 'Still open' (see the decisions list at the top of this turn)."
     mgr = t["from_agent"]
     db.add_message(mgr, "system", f"✅ Batch finished ({len(rows)} task(s)) — reporting to manager")
-    spawn(dispatch(mgr, report, t["depth"] + 1))
+    spawn(dispatch(mgr, report, t["depth"] + 1, conv=t["conv_id"]))
 
 
 async def _publish(agent, d):
@@ -280,8 +325,8 @@ def _live_approval(agent, d):
     if open_:
         summary += ("\n\n⚠ Approving go-live does NOT confirm these (confirm or correct them above):\n" + open_)
     data = json.dumps({"publication_id": int(pid), "final_folder": folder, "_": 0})
-    aid = db.x("insert into approvals(agent_id,kind,title,summary,data,created) values(?,?,?,?,?,?)",
-               (agent["id"], "report_live", str(d.get("title", f"Go live: {p['title']}"))[:200], summary, data, db.now()))
+    aid = db.x("insert into approvals(agent_id,kind,title,summary,data,created,conv_id) values(?,?,?,?,?,?,?)",
+               (agent["id"], "report_live", str(d.get("title", f"Go live: {p['title']}"))[:200], summary, data, db.now(), db.CONV.get()))
     db.add_message(agent["id"], "system", f"🔔 Approval #{aid} raised: go live with publication #{pid}")
 
 
@@ -299,9 +344,9 @@ def _prompt_change_approval(agent, d):
         db.add_message(agent["id"], "system", "prompt_change refused: keep 'append' under 1500 characters.")
         return
     summary = (f"Add to {target['name']}'s instructions:\n\n{add}\n\nWhy: {d.get('summary', '')}")
-    aid = db.x("insert into approvals(agent_id,kind,title,summary,data,created) values(?,?,?,?,?,?)",
+    aid = db.x("insert into approvals(agent_id,kind,title,summary,data,created,conv_id) values(?,?,?,?,?,?,?)",
                (agent["id"], "prompt_change", str(d.get("title", f"Instruction change for {target['name']}"))[:200],
-                summary, json.dumps({"agent": target["key"], "append": add}), db.now()))
+                summary, json.dumps({"agent": target["key"], "append": add}), db.now(), db.CONV.get()))
     db.add_message(agent["id"], "system", f"🔔 Approval #{aid} raised: instruction change for {target['name']}")
 
 
@@ -340,8 +385,8 @@ def _approval(agent, d):
                 summary = "✔ Validator: no new errors introduced vs the original.\n\n" + summary
         except Exception as e:
             summary = f"⚠ Validator could not run: {e}\n\n" + summary
-    aid = db.x("insert into approvals(agent_id,kind,title,summary,copy_id,created) values(?,?,?,?,?,?)",
-               (agent["id"], kind, str(d.get("title", "Approval needed"))[:200], summary, copy_id, db.now()))
+    aid = db.x("insert into approvals(agent_id,kind,title,summary,copy_id,created,conv_id) values(?,?,?,?,?,?,?)",
+               (agent["id"], kind, str(d.get("title", "Approval needed"))[:200], summary, copy_id, db.now(), db.CONV.get()))
     db.add_message(agent["id"], "system", f"🔔 Approval #{aid} raised: {d.get('title', '')}")
 
 
@@ -355,7 +400,7 @@ async def decide(approval_id, approve, note="", by=None):
             backup = reports.promote(a["copy_id"])
             result = f"Promoted copy #{a['copy_id']} over the original. Backup of original: {backup}"
         except reports.ReportError as e:
-            db.add_message(a["agent_id"], "system", f"Promotion failed: {e}")
+            db.add_message(a["agent_id"], "system", f"Promotion failed: {e}", conv=a["conv_id"], notify=True)
             return f"Promotion failed: {e}"
     elif not approve and a["kind"] == "report_promote":
         reports.discard(a["copy_id"])
@@ -376,7 +421,7 @@ async def decide(approval_id, approve, note="", by=None):
             try:
                 result = await asyncio.to_thread(publish.go_live, d["publication_id"], d.get("final_folder"), by)
             except Exception as e:
-                db.add_message(a["agent_id"], "system", f"Go-live failed: {e}")
+                db.add_message(a["agent_id"], "system", f"Go-live failed: {e}", conv=a["conv_id"], notify=True)
                 return f"Go-live failed: {e}"
         else:
             result = "Nothing changed on the server; the test copy stays in the test folder."
@@ -391,10 +436,10 @@ async def decide(approval_id, approve, note="", by=None):
                 where copy_id=? and status='pending'""", (db.now(), by, approval_id, a["copy_id"]))
     msg = (f"Approval #{approval_id} '{a['title']}' was {'APPROVED' if approve else 'DENIED'} by {by or 'the human'}."
            f"{(' ' + result) if result else ''}{(' Human note: ' + note) if note else ''}")
-    db.add_message(a["agent_id"], "system", msg)
+    db.add_message(a["agent_id"], "system", msg, conv=a["conv_id"], notify=True)
     hint = ("\n(If the human's note contains a rule or correction that applies beyond this one item, propose it as a "
             "lesson so the whole team keeps it.)" if note else "")
-    spawn(dispatch(a["agent_id"], msg + hint, 0))
+    spawn(dispatch(a["agent_id"], msg + hint, 0, conv=a["conv_id"]))
     return msg
 
 
@@ -413,7 +458,7 @@ def rate_task(tid, rating, note, by):
             pass
     if t["from_agent"]:
         db.note(t["from_agent"], f"{'👍' if rating > 0 else '👎'} {by} rated task #{tid} ({t['aname']}: {t['title']})"
-                                 f"{': ' + note if note else ''}")
+                                 f"{': ' + note if note else ''}", conv=t["conv_id"])
     return lid
 
 
@@ -437,6 +482,6 @@ async def run_retro(by="schedule"):
     if not mgr:
         return "No manager agent."
     db.x("insert or replace into meta values('last_retro', ?)", (str(db.now()),))
-    db.add_message(mgr["id"], "system", f"🔁 Weekly retro started ({by}).")
-    spawn(dispatch(mgr["id"], RETRO_PROMPT + digest, MAX_DEPTH))   # depth = MAX: it can't start delegations
+    db.add_message(mgr["id"], "system", f"🔁 Weekly retro started ({by}).", conv=db.team_conv(mgr["id"]))
+    spawn(dispatch(mgr["id"], RETRO_PROMPT + digest, MAX_DEPTH, conv=db.team_conv(mgr["id"])))   # depth = MAX: it can't start delegations
     return "Retro started: Marcus will post a summary, proposed lessons and instruction changes."

@@ -3,27 +3,59 @@ Auth = your claude.ai subscription login. API-key env vars are stripped so API b
 import asyncio
 import json
 import os
+import uuid
 from collections import defaultdict
 
 from . import db, knowledge, uploads
 from .config import (CLAUDE_BIN, WORKSPACE, DATA, SSRS_ROOT, MAX_PARALLEL, RUN_TIMEOUT, PYTHON, BASE, LIBRARY,
                      BIG_RDL, TASK_MODELS, AI_WORKING)
 
-_locks = defaultdict(asyncio.Lock)          # one run at a time per agent (keeps its session consistent)
+# Everything below is keyed by (agent_id, conversation id or None): different conversations run side by side (up to
+# MAX_PARALLEL in total), while one conversation's runs of one agent stay in order.
+_locks = defaultdict(asyncio.Lock)
 _sem = None
-_procs = {}                                  # agent_id -> process (for Stop)
-_state = {}                                  # agent_id -> {"status": ..., "activity": ...}
+_procs = {}                                  # key -> process (for Stop)
+_state = {}                                  # key -> {"status": ..., "activity": ...}
+_stops = defaultdict(int)                    # conversation id -> how often it was stopped
+STOPPED = "Stopped."                         # result of a run whose conversation was stopped: nothing may follow it
 
 STRIP_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
              "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY")
 
 
+IDLE = {"status": "idle", "activity": ""}
+
+
 def state(agent_id):
-    return _state.get(agent_id, {"status": "idle", "activity": ""})
+    """The agent as a whole: working if any of its runs is."""
+    runs = [s for (a, _), s in list(_state.items()) if a == agent_id]
+    return next((s for s in runs if s["status"] == "working"), runs[0] if runs else IDLE)
 
 
-def _set(agent_id, status, activity=""):
-    _state[agent_id] = {"status": status, "activity": activity}
+def conv_state(agent_id, conv):
+    return _state.get((agent_id, conv), IDLE)
+
+
+def _set(key, status, activity=""):
+    if status == "idle":
+        _state.pop(key, None)
+    else:
+        _state[key] = {"status": status, "activity": activity}
+
+
+def session(agent_id, conv=None):
+    """The agent's memory: of one conversation, or (a worker's direct chat) its own."""
+    r = (db.one("select session_id, handover, ctx_tokens from conversations where id=? and agent_id=?", (conv, agent_id))
+         if conv else None)
+    return r or db.one("select session_id, handover, ctx_tokens from agents where id=?", (agent_id,))
+
+
+def set_session(agent_id, conv=None, **cols):
+    sets, vals = ", ".join(f"{k}=?" for k in cols), tuple(cols.values())
+    if conv:
+        db.x(f"update conversations set {sets} where id=? and agent_id=?", (*vals, conv, agent_id))
+    else:
+        db.x(f"update agents set {sets} where id=?", (*vals, agent_id))
 
 
 def _settings_file():
@@ -39,15 +71,15 @@ def _settings_file():
     return p
 
 
-def _mcp_file(agent, index_tools, sql_tools):
+def _mcp_file(agent, index_tools, sql_tools, run=""):
     script = str(BASE / "app" / "mcp_tools.py")
-    env = {"AGENT_KEY": agent["key"]}
+    env = {"AGENT_KEY": agent["key"], "AGENT_CONV": str(db.CONV.get() or "")}
     servers = {}
     if index_tools:
         servers["ssrs"] = {"type": "stdio", "command": PYTHON, "args": [script], "env": env}
     if sql_tools:
         servers["sql"] = {"type": "stdio", "command": PYTHON, "args": [script, "--sql"], "env": env}
-    p = DATA / f"mcp_{agent['key']}.json"
+    p = DATA / f"mcp_{agent['key']}{run}.json"
     p.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
     return p
 
@@ -58,7 +90,7 @@ def _scoped_read(agent, prompt):
     return "Read" not in tools and uploads.mentions(prompt)
 
 
-def _build_cmd(agent, prompt_file, fresh=False, model=None, no_tools=False, read_scope=False):
+def _build_cmd(agent, prompt_file, fresh=False, model=None, no_tools=False, read_scope=False, run=""):
     cmd = [CLAUDE_BIN, "-p", "--output-format", "stream-json", "--verbose",
            "--model", model or agent["model"],
            "--append-system-prompt-file", str(prompt_file),
@@ -76,7 +108,7 @@ def _build_cmd(agent, prompt_file, fresh=False, model=None, no_tools=False, read
     allowed = list(builtins)
     ix, sq = "ReportIndex" in tools, "SqlReadOnly" in tools
     if ix or sq:   # our read-only MCP servers (report index / SQL)
-        cmd += ["--mcp-config", str(_mcp_file(agent, ix, sq)), "--strict-mcp-config"]
+        cmd += ["--mcp-config", str(_mcp_file(agent, ix, sq, run)), "--strict-mcp-config"]
         allowed += (["mcp__ssrs"] if ix else []) + (["mcp__sql"] if sq else [])
     if allowed:
         cmd += ["--allowedTools", ",".join(allowed)]
@@ -85,8 +117,9 @@ def _build_cmd(agent, prompt_file, fresh=False, model=None, no_tools=False, read
     return cmd
 
 
-async def run_agent(agent_id, prompt, task_id=None, fresh=False, model=None, no_tools=False):
+async def run_agent(agent_id, prompt, task_id=None, fresh=False, model=None, no_tools=False, conv=None):
     """Returns (final_text, is_error).
+    conv: the conversation it runs for (default: the current one).
     fresh=True: a clean, one-off session (delegated tasks, condensing): no chat history is loaded or saved.
     model: per-run override (e.g. haiku for quick lookups). no_tools: plain text answer, no tools at all."""
     global _sem
@@ -94,30 +127,58 @@ async def run_agent(agent_id, prompt, task_id=None, fresh=False, model=None, no_
         _sem = asyncio.Semaphore(MAX_PARALLEL)
     if model not in TASK_MODELS:
         model = None
-    _set(agent_id, "queued", "waiting for a free slot")
-    async with _locks[agent_id], _sem:
-        agent = db.one("select * from agents where id=?", (agent_id,))
-        prompt_file = DATA / f"prompt_{agent['key']}{'_t' if fresh else ''}.md"
-        prompt_file.write_text(agent["system_prompt"] + ("" if no_tools else knowledge.block(agent["key"])),
-                               encoding="utf-8")
-        if not fresh and not agent.get("session_id") and agent.get("handover"):
-            # chat was condensed: start the new session from the handover summary
-            prompt = ("[Handover: summary of your earlier conversation with the humans]\n" + agent["handover"] +
-                      "\n[End of handover]\n\n" + prompt)
-            db.x("update agents set handover=null where id=?", (agent_id,))
-        text, err = await _once(agent, prompt, prompt_file, task_id, fresh, model, no_tools)
-        if err and agent.get("session_id") and not fresh and "session" in (text or "").lower():
-            # stale session: start fresh once
-            db.x("update agents set session_id=null where id=?", (agent_id,))
-            agent["session_id"] = None
-            text, err = await _once(agent, prompt, prompt_file, task_id, fresh, model, no_tools)
-        _set(agent_id, "idle")
-        return text, err
+    conv = conv or db.CONV.get()
+    key, run, stops = (agent_id, conv), f"_{uuid.uuid4().hex[:8]}", _stops[conv]
+    if conv_state(*key)["status"] != "working":
+        _set(key, "queued", "waiting for a free slot")
+    try:
+        async with _locks[key], _sem:
+            if conv and _stops[conv] != stops:      # stopped while it waited for its turn
+                return STOPPED, True
+            agent = db.one("select * from agents where id=?", (agent_id,))
+            agent.update(session(agent_id, conv))
+            prompt_file = DATA / f"prompt_{agent['key']}{run}.md"      # per run: runs of one agent may overlap
+            prompt_file.write_text(agent["system_prompt"] + ("" if no_tools else knowledge.block(agent["key"])),
+                                   encoding="utf-8")
+            ask = prompt
+            if not fresh and not agent.get("session_id"):
+                ask = _carry(agent, conv) + prompt
+                if agent.get("handover"):
+                    set_session(agent_id, conv, handover=None)
+            text, err = await _once(agent, ask, prompt_file, task_id, fresh, model, no_tools, conv, run)
+            if (err and agent.get("session_id") and not fresh and "session" in (text or "").lower()
+                    and not (conv and _stops[conv] != stops)):
+                # stale session (e.g. an old chat reopened after the CLI dropped it): start fresh once, with the history
+                set_session(agent_id, conv, session_id=None)
+                agent["session_id"] = None
+                text, err = await _once(agent, _carry(agent, conv) + prompt, prompt_file, task_id, fresh, model,
+                                        no_tools, conv, run)
+            if conv and _stops[conv] != stops:
+                return STOPPED, True
+            return text, err
+    finally:
+        if not _locks[key].locked():      # otherwise the next run in line has already set its own state
+            _set(key, "idle")
+        for f in DATA.glob(f"*{run}.*"):      # this run's prompt and MCP files
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
-def _history(agent_id, limit=60):
+def _carry(agent, conv):
+    """What a new session is told about the conversation so far: the condensed handover, or else the messages."""
+    prior = agent.get("handover")
+    if not prior and conv and db.one("""select 1 from messages where conv_id=? and agent_id=? and role='assistant'
+                                        and task_id is null limit 1""", (conv, agent["id"])):
+        prior = _history(agent["id"], conv, 30)
+    return f"[Handover: summary of your earlier conversation with the human]\n{prior}\n[End of handover]\n\n" if prior else ""
+
+
+def _history(agent_id, conv=None, limit=60):
     rows = db.q("""select * from (select id, role, content, user, attachments from messages where agent_id=? and task_id is null
-                   and role in ('user','assistant','system') order by id desc limit ?) order by id""", (agent_id, limit))
+                   and conv_id is ? and role in ('user','assistant','system') order by id desc limit ?) order by id""",
+                (agent_id, conv, limit))
     out = []
     for r in rows:
         c = r["content"]
@@ -129,27 +190,27 @@ def _history(agent_id, limit=60):
     return "\n\n".join(out)
 
 
-async def condense(agent_id):
+async def condense(agent_id, conv=None):
     """Chat context got big: summarise it (cheap model, no tools), then start a fresh session from the summary.
     Lessons and platform state persist on their own, so the summary only needs the conversation."""
-    a = db.one("select * from agents where id=?", (agent_id,))
-    prior = a.get("handover") or ""
+    prior = session(agent_id, conv).get("handover") or ""
     prompt = ("Write a HANDOVER for yourself: you are about to continue this conversation in a fresh session and "
               "will see only this handover. Keep (max ~600 words, bullet points): what the human asked for and decided, "
               "open requests and their status, task/approval/publication/copy numbers and file paths still in play, "
               "agreed rules or preferences, and the next step. Drop finished chatter and anything already reported.\n\n"
-              + (f"[Previous handover]\n{prior}\n\n" if prior else "") + "[Conversation]\n" + _history(agent_id))
-    text, err = await run_agent(agent_id, prompt, fresh=True, model="haiku", no_tools=True)
+              + (f"[Previous handover]\n{prior}\n\n" if prior else "") + "[Conversation]\n" + _history(agent_id, conv))
+    text, err = await run_agent(agent_id, prompt, fresh=True, model="haiku", no_tools=True, conv=conv)
     if err or len(text) < 50:
         return False
-    db.x("update agents set handover=?, session_id=null, ctx_tokens=0 where id=?", (text.strip(), agent_id))
+    set_session(agent_id, conv, handover=text.strip(), session_id=None, ctx_tokens=0)
     db.add_message(agent_id, "system", "🗜 Conversation condensed to save tokens; the next reply starts from this handover:\n"
-                   + text.strip())
+                   + text.strip(), conv=conv)
     return True
 
 
-async def _once(agent, prompt, prompt_file, task_id, fresh=False, model=None, no_tools=False):
+async def _once(agent, prompt, prompt_file, task_id, fresh=False, model=None, no_tools=False, conv=None, run=""):
     aid = agent["id"]
+    key = (aid, conv)
     env = {k: v for k, v in os.environ.items() if k not in STRIP_ENV}
     env["AGENT_WORKSPACE"] = str(WORKSPACE)
     env["AGENT_BIG_RDL"] = str(BIG_RDL)
@@ -158,16 +219,16 @@ async def _once(agent, prompt, prompt_file, task_id, fresh=False, model=None, no
     env.pop("AGENT_READ_SCOPE", None)
     if scoped:
         env["AGENT_READ_SCOPE"] = str(uploads.UPLOADS)
-    _set(aid, "working", "starting")
+    _set(key, "working", "starting")
     final, is_err, usage_logged = "", False, False
     ctx_last = 0
     try:
         proc = await asyncio.create_subprocess_exec(
-            *_build_cmd(agent, prompt_file, fresh, model, no_tools, scoped), cwd=str(WORKSPACE), env=env, limit=1 << 25,
+            *_build_cmd(agent, prompt_file, fresh, model, no_tools, scoped, run), cwd=str(WORKSPACE), env=env, limit=1 << 25,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     except Exception as e:
         return f"Could not start Claude CLI: {e}", True
-    _procs[aid] = proc
+    _procs[key] = proc
     proc.stdin.write(prompt.encode("utf-8"))
     await proc.stdin.drain()
     proc.stdin.close()
@@ -183,7 +244,7 @@ async def _once(agent, prompt, prompt_file, task_id, fresh=False, model=None, no
             t = ev.get("type")
             if t == "system" and ev.get("session_id"):
                 if not fresh:
-                    db.x("update agents set session_id=? where id=?", (ev["session_id"], aid))
+                    set_session(aid, conv, session_id=ev["session_id"])
             elif t == "assistant":
                 mu = ev.get("message", {}).get("usage") or {}
                 if mu:   # context size of this model call = what the next call has to re-read
@@ -192,10 +253,10 @@ async def _once(agent, prompt, prompt_file, task_id, fresh=False, model=None, no
                 for b in (ev.get("message", {}).get("content") or []):
                     if b.get("type") == "tool_use":
                         desc = _describe(b)
-                        _set(aid, "working", desc)
-                        db.add_message(aid, "tool", desc, task_id)
+                        _set(key, "working", desc)
+                        db.add_message(aid, "tool", desc, task_id, conv=conv)
                     elif b.get("type") == "text" and b.get("text", "").strip():
-                        _set(aid, "working", "writing reply")
+                        _set(key, "working", "writing reply")
             elif t == "result":
                 final = ev.get("result") or ""
                 is_err = bool(ev.get("is_error"))
@@ -207,7 +268,7 @@ async def _once(agent, prompt, prompt_file, task_id, fresh=False, model=None, no
                       ev.get("duration_ms", 0), ev.get("total_cost_usd", 0) or 0, ctx_last))
                 usage_logged = True
                 if ev.get("session_id") and not fresh:
-                    db.x("update agents set session_id=?, ctx_tokens=? where id=?", (ev["session_id"], ctx_last, aid))
+                    set_session(aid, conv, session_id=ev["session_id"], ctx_tokens=ctx_last)
 
     try:
         await asyncio.wait_for(pump(), timeout=RUN_TIMEOUT)
@@ -216,7 +277,7 @@ async def _once(agent, prompt, prompt_file, task_id, fresh=False, model=None, no
         proc.kill()
         return f"Timed out after {RUN_TIMEOUT}s.", True
     finally:
-        _procs.pop(aid, None)
+        _procs.pop(key, None)
     err_out = (await stderr_task).decode("utf-8", "replace").strip()
     if not final:
         return (err_out or "Agent produced no output (stopped or failed).")[:3000], True
@@ -234,9 +295,23 @@ def _describe(block):
     return f"{name.replace('mcp__ssrs__', '📚 ').replace('mcp__sql__', '🛢 ')} {str(detail)[:140]}".strip()
 
 
+def _kill(match):
+    n = 0
+    for key, p in list(_procs.items()):
+        if match(key) and p.returncode is None:
+            p.kill()
+            n += 1
+    return n
+
+
 def stop(agent_id):
-    p = _procs.get(agent_id)
-    if p and p.returncode is None:
-        p.kill()
-        return True
-    return False
+    """Stop whatever this agent is running (admins, from the agent's own page)."""
+    return _kill(lambda k: k[0] == agent_id) > 0
+
+
+def stop_conv(conv):
+    """Stop all work of one conversation: the manager's reply and every teammate's task, running or waiting."""
+    _stops[conv] += 1
+    db.x("update tasks set status='error', result=?, finished=? where conv_id=? and status in ('queued','running')",
+         (STOPPED, db.now(), conv))
+    return _kill(lambda k: k[1] == conv)

@@ -5,7 +5,7 @@
 {% for q in questions %}
 <div class="card" style="margin-bottom:12px">
   <div style="display:flex;justify-content:space-between;gap:10px"><h3>Q{{ q.id }} {{ q.text }}</h3><span class="pill pending">{{ q.risk }} risk</span></div>
-  <div class="role">{{ q.emoji }} {{ q.aname }} · {{ q.created|ago }}{% if q.topic %} · {{ q.topic }}{% endif %}</div>
+  <div class="role">{{ q.emoji }} {{ q.aname }} · {{ q.created|ago }}{% if q.asked %} · for <b>{{ q.asked }}</b>{% endif %}{% if q.topic %} · {{ q.topic }}{% endif %}</div>
   {% if q.basis %}<p style="white-space:pre-wrap">Why it needs you: {{ q.basis }}</p>{% endif %}
   {% if can('approver') %}
   <form method="post" action="/approvals/questions/{{ q.id }}/answer" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -23,7 +23,7 @@
 {% macro approval(r) %}
 <div class="card" style="margin-bottom:12px">
   <div style="display:flex;justify-content:space-between;gap:10px"><h3>#{{ r.id }} {{ r.title }}</h3><span class="pill {{ r.status }}">{{ r.status }}</span></div>
-  <div class="role">{{ r.emoji }} {{ r.aname }} · {{ r.created|ago }} · {{ r.kind }}</div>
+  <div class="role">{{ r.emoji }} {{ r.aname }} · {{ r.created|ago }} · {{ r.kind }}{% if r.asked %} · asked by <b>{{ r.asked }}</b>{% endif %}</div>
   <div class="md" style="margin:8px 0">{{ r.summary|md }}</div>
   {% if r.copy_id %}
     <div class="role">Original: {{ r.original }}<br>Working copy: {{ r.working }} ({{ r.cstatus }})</div>
@@ -45,7 +45,7 @@
 {% macro assumption(a, compact) %}
 <div class="asm{{ ' compact' if compact }}">
   <div class="asm-t"><b>A{{ a.id }}</b> {{ a.text }}{% if not compact %} <span class="pill pending">{{ a.risk }} risk</span>{% endif %}</div>
-  <div class="role">{{ a.emoji }} {{ a.aname }} · {{ a.created|ago }}{% if a.basis %} · based on: {{ a.basis }}{% endif %}</div>
+  <div class="role">{{ a.emoji }} {{ a.aname }} · {{ a.created|ago }}{% if a.asked %} · for {{ a.asked }}{% endif %}{% if a.basis %} · based on: {{ a.basis }}{% endif %}</div>
   {% if can('approver') %}
   <form method="post" action="/approvals/assumptions/{{ a.id }}/decide" class="asm-f">
     <input type="text" name="note" placeholder="Note (say what is right if you reject)">

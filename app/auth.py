@@ -19,7 +19,8 @@ PUBLIC = re.compile(r"^/(login|logout|setup|static/)")
 # first matching rule wins: (method or *, path regex, minimum role)
 RULES = [
     ("POST", r"^/account", "viewer"),
-    ("*", r"^/(users|new-agent)|^/agents/\d+/edit", "admin"),
+    ("*", r"^/(users|new-agent|sqllog)", "admin"),     # sqllog shows what everyone asks
+    ("*", r"^/agents/\d+/", "admin"),         # chats with the other agents are technical logs; people use /chat
     ("POST", r"^/(library/reindex|reportusage/sync)", "admin"),
     ("POST", r"^/approvals/", "approver"),
     ("POST", r"^/publishing/", "approver"),
