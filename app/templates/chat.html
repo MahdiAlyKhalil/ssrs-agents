@@ -48,11 +48,11 @@
     {% if writable %}{% include "_autonomy.html" %}{% endif %}
   </div>
   <aside class="stage" id="stage" data-mood="{{ 'idle' if conv else 'hello' }}">
-    {% if figure %}{{ people.marcus() }}{% else %}<div class="badge-face">{{ agent.emoji }}</div>{% endif %}
+    {{ people.marcus(agent.name) }}
     <div class="who"><b>{{ agent.name }}</b><span>{{ agent.title }}</span></div>
     <div class="say" id="say" aria-live="polite">{{ '' if conv else 'Hi! What are we working on?' }}</div>
     <div id="team"></div>
-    {% if figure %}<button type="button" class="still" id="still"></button>{% endif %}
+    <button type="button" class="still" id="still"></button>
   </aside>
 </div>
 <script>

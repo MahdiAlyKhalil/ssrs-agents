@@ -78,7 +78,7 @@ Admins can add more agents from the UI.
   - Test links, finished tasks and approval results go back to the chat that asked. Approvals and publications stay visible to the team and show who asked.
   - Different chats run in parallel (up to `MAX_PARALLEL` agent runs in total).
 - **See the team at work:** a panel beside the chat shows what the manager is doing and which teammates are on your request. Approval requests and test links appear as cards with their current status.
-  - A drawn, animated manager is in preview (`/chat/new?marcus=1`). It is inline SVG and CSS: no GPU and no tokens.
+  - The manager is drawn and animated, and reacts to what is happening. It is inline SVG and CSS: no GPU and no tokens, and movement can be turned off.
 - **Screenshots in chat:** attach up to 4 images per message with the 📎 button, Ctrl+V or drag-and-drop. Show the team a wrong total, a layout you want or an error dialog.
   - The agent opens them with its Read tool, so this stays on the subscription.
   - The manager has no file tools; for a message with screenshots it gets Read for that run only, and `guard.py` confines it to the uploads folder.

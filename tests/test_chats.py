@@ -407,7 +407,7 @@ def test_navigation_starts_at_chat_and_hides_admin_pages(env):
     assert main.home(req(env.u["vic"])).headers["location"] == "/dashboard"
     member, admin = (main.chat_new(req(env.u[w], "/chat/new")).body.decode() for w in ("sam", "kim"))
     assert "Chat with Marcus" in member and 'href="/users"' not in member and 'href="/usage"' not in member
-    assert 'href="/users"' in admin and 'class="mk"' not in admin          # the drawn manager is opt-in for now
+    assert 'href="/users"' in admin and 'class="mk"' in member and 'class="mk"' in admin
     assert auth.required_role("GET", "/usage") == "admin" and auth.required_role("GET", "/reportusage") == "viewer"
 
 

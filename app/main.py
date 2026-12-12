@@ -301,22 +301,13 @@ def chat_home(request: Request):
     return RedirectResponse(f"/chat/{cid}" if cid else "/chat/new", status_code=303)
 
 
-def _figure(request):
-    """The drawn manager is in preview: /chat/new?marcus=1 turns it on for this login, ?marcus=0 off."""
-    session, ask = request.scope.get("session", {}), request.query_params.get("marcus")
-    if ask in ("0", "1"):
-        session["marcus"] = ask
-    return session.get("marcus") == "1"
-
-
 def _chat_page(request, c, everyone=False):
     u, mid = request.state.user, orchestrator._manager_id()
     if not mid:
         return RedirectResponse("/dashboard", status_code=303)
     return render(request, "chat.html", conv=c, agent=_agent(mid), owns=chats.owns(u, c),
                   writable=chats.writable(u, c) if c else auth.can(u, "member"), trash_days=chats.TRASH_DAYS,
-                  lists=chats.listing(u, everyone=everyone), everyone=everyone, q="", condense_at=CONDENSE_AT,
-                  figure=_figure(request))
+                  lists=chats.listing(u, everyone=everyone), everyone=everyone, q="", condense_at=CONDENSE_AT)
 
 
 @app.get("/chat/new", response_class=HTMLResponse)

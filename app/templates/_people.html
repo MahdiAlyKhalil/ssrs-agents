@@ -1,5 +1,5 @@
 {# Drawn characters (inline SVG, CSS animation only: no GPU, no downloads). #}
-{% macro marcus() %}<svg class="mk" viewBox="0 0 240 200" role="img" aria-label="Marcus">
+{% macro marcus(name) %}<svg class="mk" viewBox="0 0 240 200" role="img" aria-label="{{ name }}">
   <circle cx="120" cy="100" r="92" fill="#22304a"/>
   <rect x="44" y="52" width="30" height="40" rx="4" fill="#31456b"/><path d="M50 82l7-9 6 5 6-12" stroke="#5b9dff" stroke-width="2.5" fill="none" stroke-linecap="round"/>
   <g class="mk-body">
