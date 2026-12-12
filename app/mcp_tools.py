@@ -163,6 +163,19 @@ SQL_TOOLS = [
 ]
 
 
+FILE_TOOLS = [
+    {"name": "excel_rows",
+     "description": "Rows of an Excel file a human attached in the chat (its summary is in the conversation). Filter with "
+                    "`where`; ask only for the columns you need.",
+     "inputSchema": {"type": "object", "properties": {
+         "path": {"type": "string", "description": "the full path given with the attachment"},
+         "where": {"type": "object", "description": "{column header or letter: text}, all must match, e.g. {\"Item\": \"1000123\"}"},
+         "columns": {"type": "array", "items": {"type": "string"}, "description": "headers or letters (default: all)"},
+         "sheet": {"type": "string"}, "visible_only": {"type": "boolean", "description": "skip rows the sender filtered out"},
+         "limit": {"type": "integer", "default": 30, "maximum": 100}}, "required": ["path"]}},
+]
+
+
 def _fill_tree(x):
     """Fill {@KEY} site tokens (settings.json terms) in every string of a tool definition."""
     if isinstance(x, str):
@@ -191,6 +204,19 @@ def call_sql(name, a):
     if name == "resolve_datasource":
         return sqldata.resolve_datasource(a["name"])
     raise ValueError(f"unknown tool {name}")
+
+
+def call_files(name, a):
+    from app import excel
+    if name != "excel_rows":
+        raise ValueError(f"unknown tool {name}")
+    root = Path(os.path.realpath(os.environ["UPLOADS_DIR"]))
+    p = Path(os.path.realpath(a["path"]))
+    if p.parent != root or p.suffix.lower() != ".xlsx":
+        raise ValueError("Only Excel files attached in the chat can be opened with this tool.")
+    if not p.is_file():
+        raise ValueError("This file is no longer kept.")
+    return excel.rows(str(p), a.get("sheet", ""), a.get("where"), a.get("columns"), bool(a.get("visible_only")), a.get("limit", 30))
 
 
 def _allowed(p):
@@ -318,9 +344,8 @@ def call(name, a):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
-    sql_mode = "--sql" in sys.argv
-    tools, caller = (SQL_TOOLS, call_sql) if sql_mode else (TOOLS, call)
-    name = "sql" if sql_mode else "ssrs"
+    name, tools, caller = (("sql", SQL_TOOLS, call_sql) if "--sql" in sys.argv else
+                           ("files", FILE_TOOLS, call_files) if "--files" in sys.argv else ("ssrs", TOOLS, call))
     for line in sys.stdin.buffer:
         try:
             msg = json.loads(line)

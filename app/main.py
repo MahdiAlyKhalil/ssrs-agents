@@ -52,6 +52,7 @@ def _day(ts):
 tpl.env.filters["day"] = _day
 tpl.env.filters["k"] = lambda n: f"{(n or 0) / 1000:.1f}k" if (n or 0) >= 1000 else str(n or 0)
 tpl.env.filters["fromjson"] = lambda s: json.loads(s or "[]")
+tpl.env.filters["xlsxname"] = lambda n: uploads.info(n).get("name") or "Excel file (no longer kept)"
 tpl.env.filters["q"] = lambda s: quote(s or "", safe="")
 tpl.env.filters["md"] = markdown.render          # agent text: **bold**, lists, tables... (escaped first, safe)
 
@@ -549,9 +550,13 @@ async def _take_files(files):
         if f is None or not f.filename:      # the empty file field the browser sends with no file chosen
             continue
         if len(saved) >= uploads.MAX_FILES:
-            refused.append(f"{f.filename[:80]}: at most {uploads.MAX_FILES} screenshots per message")
+            refused.append(f"{f.filename[:80]}: at most {uploads.MAX_FILES} files per message")
             continue
-        stored, why = uploads.save(await f.read(uploads.MAX_BYTES + 1), f.filename)
+        data = await f.read(max(uploads.MAX_BYTES, uploads.MAX_XLSX) + 1)
+        if data.startswith(b"PK"):           # reading a big workbook takes seconds: don't hold up everyone else
+            stored, why = await asyncio.to_thread(uploads.save, data, f.filename)
+        else:
+            stored, why = uploads.save(data, f.filename)
         if stored:
             saved.append(stored)
         else:
@@ -568,7 +573,7 @@ def _post(request, aid, conv, text, saved, refused):
     if text or saved:
         orchestrator.drop_held(aid, conv)   # a new instruction replaces any paused step (the manager decides afresh)
         db.add_message(aid, "user", text, user=name, attachments=saved, conv=conv)
-        body = text or "(no text, see the screenshot)"
+        body = text or "(no text, see the attached file)"
         orchestrator.spawn(orchestrator.dispatch(aid, f"[{name}]: {body}" + uploads.prompt_note(saved, name), 0, conv=conv))
 
 
@@ -585,7 +590,10 @@ async def send(request: Request, aid: int, text: str = Form(""), files: list[Upl
 def upload_file(request: Request, name: str):
     p = uploads.path(name)
     if not p or not p.is_file() or not chats.may_see_upload(request.state.user, name):
-        return PlainTextResponse("This screenshot is no longer kept.", status_code=404)
+        return PlainTextResponse("This file is no longer kept.", status_code=404)
+    if p.suffix == ".xlsx":
+        return FileResponse(p, media_type=uploads.TYPES["xlsx"], filename=uploads.info(name).get("name") or name,
+                            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
     return FileResponse(p, media_type=uploads.TYPES[p.suffix[1:]],
                         headers={"Cache-Control": "private, max-age=604800, immutable",
                                  "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline"})

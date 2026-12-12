@@ -3,8 +3,8 @@
           hx-on::after-request="if(event.detail.successful){this.reset(); clearShots(); stick=true}">
       <div class="tray" id="tray" hidden></div>
       <div class="compose">
-        <label class="clip" title="Attach screenshots (PNG, JPG, GIF, WebP · up to 4, 5 MB each). You can also paste with Ctrl+V or drop them here.">📎
-          <input type="file" name="files" id="shots" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label>
+        <label class="clip" title="Attach an Excel file (.xlsx, up to 10 MB) or screenshots (5 MB each), up to 4 files. You can also drop them here, or paste a screenshot with Ctrl+V.">📎
+          <input type="file" name="files" id="shots" accept="image/png,image/jpeg,image/gif,image/webp,.xlsx" multiple hidden></label>
         <textarea name="text" id="msgtext" placeholder="Message {{ agent.name }}…  (Shift+Enter for a new line)"
           onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();this.form.requestSubmit()}"></textarea>
         <button>Send</button>

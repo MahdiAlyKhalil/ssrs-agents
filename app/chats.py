@@ -59,7 +59,7 @@ def title_from(text):
     line = re.sub(r"\s+", " ", line)
     if len(line) > 60:
         line = line[:60].rsplit(" ", 1)[0].rstrip(" ,.;:") + "…"
-    return line or "Screenshot"
+    return line or "Attached file"
 
 
 def create(user, agent_id, text):
@@ -147,15 +147,18 @@ def may_see_upload(user, name):
     return False
 
 
+def has_excel(cid):
+    """A workbook was attached somewhere in this conversation."""
+    return bool(cid and db.one("select 1 from messages where conv_id=? and attachments like '%.xlsx\"%' limit 1", (cid,)))
+
+
 def purge(now=None):
     """Erase conversations deleted more than TRASH_DAYS ago: messages, agent step logs and screenshots."""
     cut, n = (now or db.now()) - TRASH_DAYS * 86400, 0
     for c in db.q("select id, agent_id from conversations where deleted is not null and deleted<? and purged=0", (cut,)):
         for m in db.q("select attachments from messages where conv_id=? and attachments is not null", (c["id"],)):
             for name in json.loads(m["attachments"]):
-                p = uploads.path(name)
-                if p:
-                    p.unlink(missing_ok=True)
+                uploads.remove(name)
         db.x("delete from messages where conv_id=?", (c["id"],))
         db.x("delete from agent_notes where conv_id=?", (c["id"],))
         db.x("delete from meta where k=?", (f"held_{c['agent_id']}_{c['id']}",))

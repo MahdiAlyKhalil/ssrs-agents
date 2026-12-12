@@ -7,8 +7,9 @@ box.addEventListener('htmx:beforeSwap',e=>{ if(e.target!==box) return; const h=e
 document.body.addEventListener('htmx:afterSwap',e=>{ if(e.target===box && stick) box.scrollTop=box.scrollHeight });
 box.addEventListener('load',e=>{ if(stick && e.target.tagName==='IMG') box.scrollTop=box.scrollHeight }, true);  // images grow the chat after the swap
 
-// screenshots: 📎 button, Ctrl+V and drag-and-drop all feed one list that is mirrored into the file input
+// screenshots and Excel files: 📎 button, Ctrl+V and drag-and-drop all feed one list that is mirrored into the file input
 const MAXN=4, MAXB=5*1024*1024, OK=['image/png','image/jpeg','image/gif','image/webp'];
+const MAXX=10*1024*1024, isX=f=>/\.xlsx$/i.test(f.name||'');
 let shots=[];
 const input=document.getElementById('shots'), tray=document.getElementById('tray'), txt=document.getElementById('msgtext');
 function syncShots(){
@@ -17,7 +18,9 @@ function syncShots(){
   tray.innerHTML=''; tray.hidden=!shots.length;
   shots.forEach((f,i)=>{
     const d=document.createElement('div'); d.className='shot'; d.title=f.name||'screenshot';
-    const im=document.createElement('img'); im.src=URL.createObjectURL(f); im.onload=()=>URL.revokeObjectURL(im.src);
+    let im;
+    if(isX(f)){ d.classList.add('xl'); im=document.createElement('span'); im.textContent='📗 '+f.name }
+    else { im=document.createElement('img'); im.src=URL.createObjectURL(f); im.onload=()=>URL.revokeObjectURL(im.src) }
     const x=document.createElement('button'); x.type='button'; x.textContent='×'; x.title='Remove';
     x.onclick=()=>{shots.splice(i,1); syncShots()};
     d.append(im,x); tray.append(d);
@@ -26,9 +29,10 @@ function syncShots(){
 function addShots(list){
   const bad=[];
   for(const f of list){
-    if(!OK.includes(f.type)) {bad.push((f.name||'file')+': not an image'); continue}
-    if(f.size>MAXB) {bad.push((f.name||'image')+': over 5 MB'); continue}
-    if(shots.length>=MAXN) {bad.push('at most '+MAXN+' screenshots per message'); break}
+    if(/\.(xls|xlsm|xlsb|csv)$/i.test(f.name||'')) {bad.push(f.name+': save it as .xlsx first'); continue}
+    if(!isX(f)&&!OK.includes(f.type)) {bad.push((f.name||'file')+': not an image or .xlsx file'); continue}
+    if(f.size>(isX(f)?MAXX:MAXB)) {bad.push((f.name||'image')+': over '+(isX(f)?10:5)+' MB'); continue}
+    if(shots.length>=MAXN) {bad.push('at most '+MAXN+' files per message'); break}
     shots.push(f);
   }
   syncShots();

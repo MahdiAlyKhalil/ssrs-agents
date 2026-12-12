@@ -83,6 +83,10 @@ Admins can add more agents from the UI.
   - The agent opens them with its Read tool, so this stays on the subscription.
   - The manager has no file tools; for a message with screenshots it gets Read for that run only, and `guard.py` confines it to the uploads folder.
   - Images are checked by their content (PNG, JPG, GIF and WebP only; never SVG), kept in git-ignored `data/uploads` and deleted after `UPLOAD_DAYS`.
+- **Excel in chat:** attach the exported report (.xlsx) with the right figures typed beside the wrong ones.
+  - `app/excel.py` (standard library only) turns it into a summary of a few hundred words: filters used, columns somebody added or coloured, which rows differ and what those rows have in common. The file itself never goes to the model; agents look up single rows with the `excel_rows` tool.
+  - The manager says what it understood and has the human confirm which figure is right before the team starts; those rows become the test for the fix.
+  - No file? **Fix a report** in a new chat opens a short form: report, filters, one example, what it shows and what it should show.
 - **Approvals inbox** with the validator result and a full diff against the original.
 - **Report index:** an SQLite FTS5 index of every RDL on the share (names, parameters, tables, fields, SQL, duplicate detection), refreshed incrementally every night.
 - **Usage analytics:** SSRS execution logs (kept for 60 days on the server) are aggregated locally, so history builds up. It shows unused, slow and failing reports and links deployed reports back to share files.
@@ -155,7 +159,8 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `BIG_RDL` | 40000 | RDL bytes above which whole-file reads are blocked |
 | `RETRO_DAYS` | 7 | weekly retro (0 = off) |
 | `AUTONOMY` | autonomous | default autonomy mode for users who haven't chosen one (consultative / balanced / autonomous) |
-| `UPLOAD_DAYS` / `UPLOAD_MAX_MB` | 30 / 5 | how long chat screenshots are kept (0 = forever) / size limit per image |
+| `UPLOAD_DAYS` / `UPLOAD_MAX_MB` | 30 / 5 | how long chat attachments are kept (0 = forever) / size limit per image |
+| `UPLOAD_XLSX_MB` | 10 | size limit per Excel file |
 | `CHAT_TRASH_DAYS` | 30 | days until a deleted chat is erased for good |
 | `HOST` / `PORT` | 127.0.0.1 / 8700 | bind address |
 
@@ -166,10 +171,11 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `app/main.py` | FastAPI routes and pages |
 | `app/orchestrator.py` | Delegation, approvals and publish routing between agents |
 | `app/runner.py` | Runs `claude -p` per agent with its tools, MCP config and hooks |
-| `app/mcp_tools.py` | Stdio MCP server: report, RDL, SQL and preview tools |
+| `app/mcp_tools.py` | Stdio MCP server: report, RDL, SQL, preview and Excel row tools |
 | `app/guard.py` | PreToolUse hook: write allowlist, big-RDL read guard, screenshot-only reads for the manager |
 | `app/chats.py` | Conversations: who may see and write what, sharing, delete and erase, migration of the old shared chat |
-| `app/uploads.py` | Chat screenshots: type check, storage, cleanup |
+| `app/uploads.py` | Chat attachments: type check, storage, cleanup |
+| `app/excel.py` | Reads an attached .xlsx: short summary and row lookup |
 | `app/reports.py` | Copy-first working copies and promotion |
 | `app/publish.py`, `app/ssrs.py` | Report-server publishing, smoke renders and previews (SOAP and URL access) |
 | `app/rdl.py`, `app/rdlparts.py` | RDL validator and targeted RDL readers |

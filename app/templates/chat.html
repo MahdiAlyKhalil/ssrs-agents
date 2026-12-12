@@ -39,8 +39,20 @@
           ('📊', 'New report', 'Build one from scratch', 'We need a new report that shows: \nFor which companies: '),
           ('🔎', 'Find a report', 'Does it already exist?', 'Do we already have a report that shows: '),
           ('💬', 'Ask about the data', 'Get an answer, not a report', 'Question about our data: ')] %}
-        <button type="button" data-text="{{ text }}"><span>{{ icon }}</span><b>{{ label }}</b><i>{{ hint }}</i></button>{% endfor %}
-      </div>{% endif %}
+        <button type="button" {{ 'id="fixstart"'|safe if loop.first }} data-text="{{ text }}"><span>{{ icon }}</span><b>{{ label }}</b><i>{{ hint }}</i></button>{% endfor %}
+      </div>
+      <form class="fixform" id="fixform" hidden>
+        <button type="button" class="btn ghost" id="fixback" aria-label="Back">←</button><b>What is wrong with the report?</b>
+        <label>Report number or name <input type="text" name="report" maxlength="120" placeholder="e.g. 2402"></label>
+        <label>Filters you used <input type="text" name="filters" maxlength="300" placeholder="e.g. company, location, dates"></label>
+        <label class="w">One example row <input type="text" name="example" maxlength="300" placeholder="e.g. the item, customer or document number"></label>
+        <label>The report shows <input type="text" name="shows" maxlength="200" placeholder="e.g. stock -3"></label>
+        <label>It should show <input type="text" name="should" maxlength="200" placeholder="e.g. stock 2"></label>
+        <label class="w">Where the right figure comes from <input type="text" name="source" maxlength="200" placeholder="e.g. the item card in Nav"></label>
+        <div class="w xlhint">📗 <span><b>Have it in Excel?</b> Attach the export with the right figures typed in a column beside the wrong ones. Then only the report number is needed.</span>
+          <button type="button" class="btn ghost" id="fixattach">Attach</button></div>
+        <button class="w" id="fixsend">Send to {{ agent.name }}</button>
+      </form>{% endif %}
       {{ agent.name }} starts fresh in a new chat and doesn't remember your other ones.</div></div>{% endif %}
     {% set post_url = '/chat/' ~ cid ~ '/send' if conv else '/chat/send' %}
     {% set readonly_note = 'Restore this chat to write in it.' if conv and conv.deleted and owns else 'You can read this chat but not write in it.' %}
@@ -68,8 +80,19 @@
             document.addEventListener('keydown',e=>{ if(e.key==='Escape') menu.open=false }) }
   // starter buttons fill the message box and put the cursor where the details go
   const txt=$('msgtext');
-  document.querySelectorAll('.starts button').forEach(b=>b.addEventListener('click',()=>{ txt.value=b.dataset.text; txt.focus();
+  document.querySelectorAll('.starts button:not(#fixstart)').forEach(b=>b.addEventListener('click',()=>{ txt.value=b.dataset.text; txt.focus();
     const nl=txt.value.indexOf('\n'), at=nl<0?txt.value.length:nl; txt.setSelectionRange(at,at); txt.dispatchEvent(new Event('input')) }));
+  // "Fix a report": a short form that writes the message
+  const ff=$('fixform'), starts=document.querySelector('.starts');
+  if(ff){ const show=on=>{ ff.hidden=!on; starts.hidden=on; if(on) ff.report.focus() };
+    $('fixstart').onclick=()=>show(true); $('fixback').onclick=()=>show(false); $('fixattach').onclick=()=>$('shots').click();
+    ['input','click'].forEach(ev=>ff.addEventListener(ev,()=>ff.report.setCustomValidity(''),true));   // an old warning must not block Send
+    ff.addEventListener('submit',e=>{ e.preventDefault(); const v=n=>ff[n].value.trim();
+      if(!v('report')&&!shots.length){ ff.report.setCustomValidity('Which report is it?'); ff.report.reportValidity(); return }
+      txt.value=['Fix this report: '+(v('report')||'see the attached file'),
+        ...[['Filters used','filters'],['Example','example'],['The report shows','shows'],['It should show','should'],['The right figure comes from','source']]
+          .filter(([,n])=>v(n)).map(([l,n])=>l+': '+v(n)), ...(txt.value.trim()?[txt.value.trim()]:[])].join('\n');
+      $('sendform').requestSubmit() }) }
   // the panel is only touched when something really changed, so nothing restarts or flickers
   const stage=$('stage'), say=$('say'), team=$('team'), stop=$('stopbtn');
   let mood=stage.dataset.mood, shown='', first=true;

@@ -6,7 +6,7 @@ import os
 import uuid
 from collections import defaultdict
 
-from . import db, knowledge, uploads
+from . import chats, db, knowledge, uploads
 from .config import (CLAUDE_BIN, WORKSPACE, DATA, SSRS_ROOT, MAX_PARALLEL, RUN_TIMEOUT, PYTHON, BASE, LIBRARY,
                      BIG_RDL, TASK_MODELS, AI_WORKING)
 
@@ -71,7 +71,7 @@ def _settings_file():
     return p
 
 
-def _mcp_file(agent, index_tools, sql_tools, run=""):
+def _mcp_file(agent, index_tools, sql_tools, run="", files=False):
     script = str(BASE / "app" / "mcp_tools.py")
     env = {"AGENT_KEY": agent["key"], "AGENT_CONV": str(db.CONV.get() or "")}
     servers = {}
@@ -79,6 +79,9 @@ def _mcp_file(agent, index_tools, sql_tools, run=""):
         servers["ssrs"] = {"type": "stdio", "command": PYTHON, "args": [script], "env": env}
     if sql_tools:
         servers["sql"] = {"type": "stdio", "command": PYTHON, "args": [script, "--sql"], "env": env}
+    if files:
+        servers["files"] = {"type": "stdio", "command": PYTHON, "args": [script, "--files"],
+                            "env": {"UPLOADS_DIR": str(uploads.UPLOADS)}}
     p = DATA / f"mcp_{agent['key']}{run}.json"
     p.write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
     return p
@@ -87,10 +90,10 @@ def _mcp_file(agent, index_tools, sql_tools, run=""):
 def _scoped_read(agent, prompt):
     """An agent without Read gets it for this run only when the prompt carries screenshots (guard confines it)."""
     tools = [t.strip() for t in (agent["tools"] or "").split(",")]
-    return "Read" not in tools and uploads.mentions(prompt)
+    return "Read" not in tools and uploads.has_image(prompt)
 
 
-def _build_cmd(agent, prompt_file, fresh=False, model=None, no_tools=False, read_scope=False, run=""):
+def _build_cmd(agent, prompt_file, fresh=False, model=None, no_tools=False, read_scope=False, run="", files=False):
     cmd = [CLAUDE_BIN, "-p", "--output-format", "stream-json", "--verbose",
            "--model", model or agent["model"],
            "--append-system-prompt-file", str(prompt_file),
@@ -107,9 +110,9 @@ def _build_cmd(agent, prompt_file, fresh=False, model=None, no_tools=False, read
     cmd += ["--tools", ",".join(builtins)]
     allowed = list(builtins)
     ix, sq = "ReportIndex" in tools, "SqlReadOnly" in tools
-    if ix or sq:   # our read-only MCP servers (report index / SQL)
-        cmd += ["--mcp-config", str(_mcp_file(agent, ix, sq, run)), "--strict-mcp-config"]
-        allowed += (["mcp__ssrs"] if ix else []) + (["mcp__sql"] if sq else [])
+    if ix or sq or files:   # our read-only MCP servers (report index / SQL / rows of attached Excel files)
+        cmd += ["--mcp-config", str(_mcp_file(agent, ix, sq, run, files)), "--strict-mcp-config"]
+        allowed += (["mcp__ssrs"] if ix else []) + (["mcp__sql"] if sq else []) + (["mcp__files"] if files else [])
     if allowed:
         cmd += ["--allowedTools", ",".join(allowed)]
     if agent.get("session_id") and not fresh:
@@ -185,7 +188,7 @@ def _history(agent_id, conv=None, limit=60):
         if r["role"] == "system" and len(c) > 400:
             c = c[:400] + " …"
         if r.get("attachments"):
-            c += uploads.prompt_note(json.loads(r["attachments"]))
+            c += uploads.prompt_note(json.loads(r["attachments"]), brief=True)
         out.append(f"{(r['user'] or r['role']).upper()}: {c[:2500]}")
     return "\n\n".join(out)
 
@@ -219,12 +222,13 @@ async def _once(agent, prompt, prompt_file, task_id, fresh=False, model=None, no
     env.pop("AGENT_READ_SCOPE", None)
     if scoped:
         env["AGENT_READ_SCOPE"] = str(uploads.UPLOADS)
+    files = not no_tools and (uploads.has_excel(prompt) or chats.has_excel(conv))
     _set(key, "working", "starting")
     final, is_err, usage_logged = "", False, False
     ctx_last = 0
     try:
         proc = await asyncio.create_subprocess_exec(
-            *_build_cmd(agent, prompt_file, fresh, model, no_tools, scoped, run), cwd=str(WORKSPACE), env=env, limit=1 << 25,
+            *_build_cmd(agent, prompt_file, fresh, model, no_tools, scoped, run, files), cwd=str(WORKSPACE), env=env, limit=1 << 25,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     except Exception as e:
         return f"Could not start Claude CLI: {e}", True
@@ -292,7 +296,7 @@ def _describe(block):
         detail = f"{inp.get('server')}/{inp.get('database')}: {' '.join(str(inp.get('sql', '')).split())}"
     elif name.startswith("mcp__sql__"):
         detail = " ".join(str(inp.get(k)) for k in ("server", "database", "table", "filter", "name") if inp.get(k))
-    return f"{name.replace('mcp__ssrs__', '📚 ').replace('mcp__sql__', '🛢 ')} {str(detail)[:140]}".strip()
+    return f"{name.replace('mcp__ssrs__', '📚 ').replace('mcp__sql__', '🛢 ').replace('mcp__files__', '📗 ')} {str(detail)[:140]}".strip()
 
 
 def _kill(match):
