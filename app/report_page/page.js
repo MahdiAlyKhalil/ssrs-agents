@@ -387,9 +387,11 @@ const BLOCKS={
     return{half:true,node:card(tx(b.title)||`${yl} against ${xl.toLowerCase()}`,`Each bubble is ${an(one())}. Height: ${yl.toLowerCase()}`+(b.size===b.x.value?'':`. Size: ${zl.toLowerCase()}`),mean==null?null:[['var(--hot)','Above overall',1],['var(--now)','Below',1]],box,note),draw(){
       const W=box.clientWidth,H=414,pad={t:14,r:24,b:44,l:50},cl=(v,a,c)=>Math.min(c,Math.max(a,v)),max=Math.max(...rs.map(Z),1);
       const range=(f,p)=>{const v=rs.map(f),lo=Math.min(0,...v),hi=Math.max(0,...v);return p?[lo<0?Math.max(-1,Math.floor(lo*4)/4):0,Math.max(.25,Math.min(1,Math.ceil(hi*4)/4))]:[lo,hi*1.05||1]};
-      const[x0,x1]=range(X,px),[y0,y1]=range(Y,py),x=v=>pad.l+(cl(v,x0,x1)-x0)/(x1-x0)*(W-pad.l-pad.r),y=v=>H-pad.b-(cl(v,y0,y1)-y0)/(y1-y0)*(H-pad.t-pad.b),s=el('svg',{width:W,height:H,role:'group','aria-label':`${yl} against ${xl}`});
-      gridY(s,ticks(y0,y1,4),y,pad.l,W-pad.r,fy);for(const t of ticks(x0,x1,W<480?3:4))s.append(el('text',{x:x(t),y:H-pad.b+18,'text-anchor':'middle'},fx(t)));
-      if(x0<0)s.append(el('line',{class:'grid',style:'stroke:var(--then)',x1:x(0),x2:x(0),y1:pad.t,y2:H-pad.b}));s.append(el('text',{x:(pad.l+W-pad.r)/2,y:H-6,'text-anchor':'middle'},xl));
+      const log=!px&&!!flat(rs.map(X))&&rs.every(r=>X(r)>0),L10=v=>Math.log10(Math.max(v,1)),big=Math.max(...rs.map(X)),small=Math.min(...rs.map(X));      // one giant: steps of ten, so the others don't pile up at the edge
+      const[x0,x1]=log?[10**Math.floor(L10(Math.max(small,big/1e6))),big*1.6]:range(X,px),[y0,y1]=range(Y,py),sx=log?L10:v=>v,x=v=>pad.l+(sx(cl(v,x0,x1))-sx(x0))/(sx(x1)-sx(x0))*(W-pad.l-pad.r),y=v=>H-pad.b-(cl(v,y0,y1)-y0)/(y1-y0)*(H-pad.t-pad.b),s=el('svg',{width:W,height:H,role:'group','aria-label':`${yl} against ${xl}`});
+      gridY(s,ticks(y0,y1,4),y,pad.l,W-pad.r,fy);const tens=[];if(log)for(let t=x0;t<=x1;t*=10)tens.push(t);const skip=Math.ceil(tens.length/(W<480?4:7));
+      for(const t of log?tens.filter((t,i)=>i%skip===0):ticks(x0,x1,W<480?3:4))s.append(log?el('line',{class:'grid',x1:x(t),x2:x(t),y1:pad.t,y2:H-pad.b}):'',el('text',{x:x(t),y:H-pad.b+18,'text-anchor':'middle'},fx(t)));
+      if(x0<0)s.append(el('line',{class:'grid',style:'stroke:var(--then)',x1:x(0),x2:x(0),y1:pad.t,y2:H-pad.b}));s.append(el('text',{x:(pad.l+W-pad.r)/2,y:H-6,'text-anchor':'middle'},log?`${xl} (each line is ${10**skip} times more)`:xl));
       const placed=[],pts=rs.map(r=>({r,cx:x(X(r)),cy:y(Y(r)),rad:4+22*Math.min(1,Math.sqrt(30/rs.length))*Math.sqrt(Z(r)/max)})),avg=py?calc(b.y.value,ROWS):null,f=UI.focus;
       if(avg!=null){s.append(el('line',{class:'ref',x1:pad.l,x2:W-pad.r,y1:y(avg),y2:y(avg)}));placed.push([pad.l,y(avg)-1,W,y(avg)+1])}
       for(const p of[...pts.filter(p=>p.r._id!==f),...pts.filter(p=>p.r._id===f)])s.append(mark(p.r,`${p.r._n}: ${xl} ${fx(X(p.r))}, ${yl} ${fy(Y(p.r))}`,r=>[[xl,fmt(X(r),b.x.type)],[yl,fmt(Y(r),b.y.type)],[cap(zl),full(Z(r))]],
@@ -397,11 +399,11 @@ const BLOCKS={
       if(avg!=null){const t=`Overall ${pct(avg)}`,w=t.length*6.6,yy=y(avg),R=W-pad.r-w,hits=([a,d])=>pts.filter(p=>p.cx+p.rad>a&&p.cx-p.rad<a+w&&p.cy+p.rad>yy+d-13&&p.cy-p.rad<yy+d+4).length,[a,d]=[[R,-7],[pad.l+4,-7],[R,17],[pad.l+4,17],[(pad.l+R)/2,-7],[(pad.l+R)/2,17]].map(o=>[hits(o),o]).sort((p,q)=>p[0]-q[0])[0][1];
         s.append(el('text',{x:a,y:yy+d,style:'fill:var(--ink);stroke:var(--surface);stroke-width:4px;paint-order:stroke;pointer-events:none'},t));placed.push([a,yy+d-13,a+w,yy+d+4])}
       for(const p of f!=null?pts.filter(p=>p.r._id===f):pts.slice(0,9)){const n=clip(nick(p.r),170),w=n.length*6.6;
-        for(const[lx,ly]of[[p.cx+p.rad+5,p.cy+4],[p.cx-p.rad-5-w,p.cy+4],[p.cx-w/2,p.cy-p.rad-6],[p.cx-w/2,p.cy+p.rad+15]]){const q=[lx,ly-12,lx+w,ly+4];
+        for(const[lx,ly]of[[p.cx+p.rad+5,p.cy+4],[p.cx-p.rad-5-w,p.cy+4],[Math.min(p.cx-w/2,W-w),p.cy-p.rad-6],[Math.min(p.cx-w/2,W-w),p.cy+p.rad+15]]){const q=[lx,ly-12,lx+w,ly+4];
           if(q[0]<pad.l||q[2]>W||q[1]<0||q[3]>H-pad.b||placed.some(o=>q[0]<o[2]&&q[2]>o[0]&&q[1]<o[3]&&q[3]>o[1])||(f==null&&pts.some(o=>o!==p&&o.cx+o.rad>q[0]&&o.cx-o.rad<q[2]&&o.cy+o.rad>q[1]&&o.cy-o.rad<q[3])))continue;
           placed.push(q);s.append(el('text',{x:lx,y:ly,style:'fill:var(--ink);pointer-events:none'},n));break}}
       box.replaceChildren(s);const off=rs.filter(r=>X(r)>x1||X(r)<x0||Y(r)>y1||Y(r)<y0).length,miss=all.length-fit.length;
-      note.textContent=[fit.length>rs.length?`The ${rs.length} largest of ${fit.length}`:null,off?`${off} shown at the edge because ${off>1?'they fall':'it falls'} outside the scale`:null,miss?`${miss} left out: not enough figures to place ${miss>1?'them':'it'}`:null].filter(Boolean).join('. ')}}},
+      note.textContent=[fit.length>rs.length?`The ${rs.length} largest of ${fit.length}`:null,off?`${off} shown at the edge because ${off>1?'they fall':'it falls'} outside the scale`:null,miss?`${miss} ${miss>1?many():one()} left out: ${all.every(r=>fit.includes(r)||!(Z(r)>0))?`no ${zl.toLowerCase()}`:`not enough figures to place ${miss>1?'them':'it'}`}`:null].filter(Boolean).join('. ')}}},
 
   table(){
     const t=el('table',{id:'tbl'}),scroll=el('div',{class:'scroll'},t),more=el('button',{class:'more',type:'button',onclick(){UI.page++;fillTable(t,more)}}),groups=el('span',{class:'tools'}),G=TABLE.groups.map((g,i)=>({g,i})).filter(({g})=>hasData(g));
