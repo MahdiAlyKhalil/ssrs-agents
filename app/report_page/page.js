@@ -240,7 +240,7 @@ function hero(){
   $('bigsub').textContent=[m.label.toLowerCase(),CFG.now?`in ${tx(CFG.now)}`:null].filter(Boolean).join(' ')+(m.type==='money'?`, ${tx(CFG.currency)||'company currency'}`:'');
   $('seg').hidden=MEAS.length<2;$('seg').replaceChildren(...MEAS.map((x,i)=>el('button',{type:'button','aria-pressed':String(i===UI.measure),onclick(){UI.measure=i;render()}},x.label)));
   const age=CFG.blocks.find(b=>b.type==='ageing');
-  if(m.before)track(rs,b,l,m);else if(age)segments(age.buckets.map(k=>[tx(k.label),num(k.value,rs)]),CFG.data.main.columns[age.buckets[0].value].type);else $('track').replaceChildren()}
+  if(m.before)track(rs,b,l,m);else if(age&&!UI.measure)segments(age.buckets.map(k=>[tx(k.label),num(k.value,rs)]),CFG.data.main.columns[age.buckets[0].value].type);else $('track').replaceChildren()}
 const onNavy=(at,t,o=1)=>{const e=el('text',at,t);e.style.fill=`rgba(255,255,255,${o})`;e.style.fontSize='13px';return e};
 function track(rs,b,l,m){            // the whole previous period is the track, now is the fill, the same point before is the pin
   const a=m.whole?num(m.whole,rs):null,box=$('track'),W=box.clientWidth,H=70,top=Math.max(a||0,b,l,1),x=v=>Math.max(0,v/top)*W,y=26,h=16,right=x(l)>W*.6,f=v=>fmt(v,m.type,true),small=W<480,whole=tx(m.wholeText)||'the whole period before';

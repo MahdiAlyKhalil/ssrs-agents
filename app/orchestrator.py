@@ -267,7 +267,8 @@ _LOOK = ("The HTML report is in test and passed the platform's checks (see the p
          "the test parameters), fix every ⚠ and anything unclear, empty or crowded, and then publish once more with the "
          "publication_id, \"file\" and \"page\". Tell the human in one sentence that the design is being polished.")
 _HAND_OVER = ("The polished HTML report is in test and passed the platform's checks (see the platform note). Give the human the "
-              "link now: what the page answers, in one or two sentences, then the assumptions and what is still open.")
+              "link now: what the page answers, in one or two sentences, then the assumptions and what is still open. "
+              "Do NOT raise a go-live approval yet: wait until the human has tried the page and says it is fine.")
 _REPAIR = "The HTML report did not pass the platform's checks (see the platform note). Have the team fix it and publish again."
 
 
