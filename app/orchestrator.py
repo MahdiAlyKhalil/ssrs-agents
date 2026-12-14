@@ -264,7 +264,8 @@ async def _batch_check(t):
 
 _LOOK = ("The HTML report is in test and passed the platform's checks (see the platform note). The human does NOT have the "
          "link from you yet. Now have the designer look at the page with preview_page (give the publication_id, both files and "
-         "the test parameters), fix every ⚠ and anything unclear, empty or crowded, and then publish once more with the "
+         "the test parameters), fix every ⚠ and anything unclear, empty or crowded, make sure it shows three different kinds of "
+         "chart (library/HTML_REPORTS.md, \"Blocks\"), and then publish once more with the "
          "publication_id, \"file\" and \"page\". Tell the human in one sentence that the design is being polished.")
 _HAND_OVER = ("The polished HTML report is in test and passed the platform's checks (see the platform note). Give the human the "
               "link now: what the page answers, in one or two sentences, then the assumptions and what is still open. "

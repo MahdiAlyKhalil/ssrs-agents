@@ -84,10 +84,42 @@ def test_fields_resolve_to_report_cells_and_totals(rdl):
     ({"tiles": "x"}, "must be a list"),
     ({"blocks": [{"type": "pie"}]}, "'pie' is not one of"),
     ({"blocks": [{"type": "bridge"}]}, "exactly one table"),
+    ({"blocks": [{"type": "compare"}, {"type": "rank"}]}, "same items as another chart"),
+    ({"blocks": [{"type": "bridge"}, {"type": "bridge"}]}, "there twice"),
+    ({"measures": [{"label": "X", "now": "sales", "whole": "ly"}]}, "also needs 'wholeText'"),
+    ({"measures": [{"label": "X", "now": "sales"}], "blocks": [{"type": "compare"}]}, "a part against its whole"),
     ({"before": None}, "also give 'now', 'before'"),
 ])
 def test_mistakes_are_explained(rdl, change, says):
     assert any(says in e for e in errors(spec(**change), rdl)), errors(spec(**change), rdl)
+
+
+def part_of_whole(**kw):
+    """No comparison with last year: the part that needs attention against its whole."""
+    buckets = [{"value": ["ly", "sales"], "label": "New"}, {"value": ["sales", "ly"], "label": "Old"}]
+    return spec(measures=[{"label": "Old stock", "now": "sales", "whole": "ly", "wholeText": "all stock", "goodWhen": "down"},
+                          {"label": "Old pieces", "now": "ly", "goodWhen": "down"}],
+                blocks=[{"type": "bridge"}, {"type": "ageing", "buckets": buckets},
+                        {"type": "scatter", "x": {"value": "ly", "label": "All"}, "size": "sales",
+                         "y": {"value": "sales/ly", "label": "Share", "type": "percent", "goodWhen": "down"}},
+                        spec()["blocks"][-1]], **kw)
+
+
+def test_rich_charts_work_without_a_comparison(rdl):
+    issues, cfg = htmlreport.check(part_of_whole(), rdl)
+    assert issues == [] and cfg
+    s = part_of_whole()
+    s["blocks"][1]["buckets"][0]["value"] = ["ly"]
+    assert any("one per measure" in e for e in errors(s, rdl))
+    s["blocks"][1]["buckets"][0]["value"] = "ly"
+    assert any("every bucket or no bucket" in e for e in errors(s, rdl))
+
+
+def test_a_page_of_look_alike_charts_is_pointed_out(rdl):
+    s = part_of_whole()
+    s["blocks"] = [s["blocks"][0], s["blocks"][1], s["blocks"][-1]]
+    told = " ".join(i["msg"] for i in htmlreport.check(s, rdl)[0])
+    assert "three different ones" in told and "stands alone" in told
 
 
 def test_field_that_is_not_in_the_report_lists_the_ones_that_are(rdl):

@@ -218,8 +218,8 @@ def check(spec, rdl_path):
         for k in ("now", "before", "whole"):
             if m.get(k):
                 column(m[k], f"{w}.{k}")
-        if m.get("whole") and not m.get("before"):
-            err(f"{w}: 'whole' needs 'before' too.")
+        if m.get("whole") and not m.get("before") and not m.get("wholeText"):
+            err(f"{w}: 'whole' also needs 'wholeText', e.g. \"all stock\".")
         kind(m.setdefault("type", main.get(m.get("now"), {}).get("type", "number")), w, ("number", "money", "decimal"))
         if m.get("now") in main and not main[m["now"]].get("total"):
             err(f"{w}: the report has no grand total (=Sum(Fields!...)) for '{m['now']}', so the page can't prove its figures. "
@@ -243,10 +243,10 @@ def check(spec, rdl_path):
         err("At most 5 tiles.")
     for i, t in enumerate(tiles):
         w = f"tiles[{i}]"
-        keys(t, {"label", "value", "before", "type", "goodWhen", "only", "target", "note", "none"}, w, ["label", "value"])
-        for k, n in (("label", 30), ("note", 60), ("none", 60)):
+        keys(t, {"label", "value", "before", "type", "goodWhen", "only", "target", "note", "none", "of", "ofText"}, w, ["label", "value"])
+        for k, n in (("label", 30), ("note", 60), ("none", 60), ("ofText", 30)):
             text(t.get(k), f"{w}.{k}", n)
-        for k in ("value", "before"):
+        for k in ("value", "before", "of"):
             if t.get(k):
                 calc(t[k], f"{w}.{k}")
         if t.get("only"):
@@ -263,8 +263,8 @@ def check(spec, rdl_path):
             continue
         keys(b, BLOCKS[typ] | {"type"}, w)
         text(b.get("title"), w + ".title", 60)
-        if typ in ("bridge", "compare") and not compares:
-            err(f"{w} needs a measure with 'before'.")
+        if typ == "compare" and not compares and not any(m.get("whole") for m in measures):
+            err(f"{w} needs a measure with 'before' (now against then) or 'whole' (a part against its whole).")
         if typ in ("bridge", "compare", "rank", "ageing", "scatter") and not item:
             err(f"{w} needs 'item' (what one row is about).")
         if typ == "ageing":
@@ -275,7 +275,13 @@ def check(spec, rdl_path):
                 err(f"{w}: give 2 to 6 buckets, newest first.")
             for x in bs:
                 keys(x, {"value", "label"}, w + ".buckets", ["value", "label"])
-                column(x.get("value"), w + ".buckets")
+                vs = x.get("value") if isinstance(x.get("value"), list) else [x.get("value")]
+                if isinstance(x.get("value"), list) and len(vs) != len(measures):
+                    err(f"{w}: a bucket with a list of values needs one per measure ({len(measures)}).")
+                for v in vs:
+                    column(v, w + ".buckets")
+            if len({isinstance(x.get("value"), list) for x in bs}) > 1:
+                err(f"{w}: give either every bucket or no bucket a list of values.")
                 text(x.get("label"), w + ".buckets", 24)
         if typ == "trend":
             src = data.get(b.get("data", "main"))
@@ -297,7 +303,7 @@ def check(spec, rdl_path):
                 if not isinstance(a, dict):
                     err(f"{w}.{k} needs value, label and type.")
                     continue
-                keys(a, {"value", "label", "type"}, f"{w}.{k}", ["value", "label"])
+                keys(a, {"value", "label", "type"} | ({"goodWhen"} if k == "y" else set()), f"{w}.{k}", ["value", "label"])
                 calc(a.get("value"), f"{w}.{k}")
                 kind(a.setdefault("type", "number"), f"{w}.{k}", ("number", "money", "percent"))
                 text(a.get("label"), f"{w}.{k}.label", 60)
@@ -324,6 +330,28 @@ def check(spec, rdl_path):
                     kind(c.get("type"), f"{w}: column '{c.get('label')}'")
                     if c.get("only"):
                         column(c["only"], w + ".columns")
+    # a page is only as good as its variety: every chart its own shape and its own question
+    charts = [b.get("type") for b in blocks if b.get("type") in BLOCKS and b.get("type") != "table"]
+    for t in sorted({t for t in charts if t != "trend" and charts.count(t) > 1}):
+        err(f"'{t}' is there twice. The charts follow the measure the reader picks, so one is enough.")
+    same = {"rank", "ageing"} | (set() if compares else {"bridge", "compare"})
+    if "rank" in charts and len(same & set(charts)) > 1 or {"rank", "compare"} <= set(charts):
+        err("'rank' lists the same items as another chart here. Leave 'rank' out; 'bridge' shows who is biggest and how it adds up.")
+    if not compares and {"ageing", "compare"} <= set(charts):
+        err("'ageing' and 'compare' (part against whole) answer the same question. Keep one and add a 'scatter' or 'trend'.")
+    if item and len(set(charts)) < 3:
+        warn(f"Only {len(set(charts))} kind(s) of chart ({', '.join(charts) or 'none'}). The best pages have three different ones: "
+             "'bridge' over the full width, then 'ageing' or 'compare' next to 'scatter'.")
+    halves = {"compare", "rank", "ageing", "scatter"}
+    i = 0
+    while i < len(blocks):
+        if blocks[i].get("type") in halves and i + 1 < len(blocks) and blocks[i + 1].get("type") in halves:
+            i += 2
+            continue
+        if blocks[i].get("type") in halves:
+            warn(f"'{blocks[i]['type']}' stands alone and gets stretched over the full width. Put it next to another one of: "
+                 f"{', '.join(sorted(halves))}.")
+        i += 1
     tabs = [b for b in blocks if b.get("type") == "table"]
     if len(tabs) != 1:
         err("blocks must contain exactly one table: it is where readers find every figure.")

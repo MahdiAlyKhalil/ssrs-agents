@@ -34,18 +34,19 @@ Complete example: `templates/HtmlReport_Example.page.json` (sales, year against 
     "old":   {"from": "Value_Over_180", "type": "money"},
     "value": {"from": "StockValue", "type": "money"}}}},
  "item": {"id": "code", "name": "brand", "one": "brand", "many": "brands"},
- "measures": [{"label": "Stock value", "now": "value"}],
+ "measures": [{"label": "Value over 180 days", "now": "old", "whole": "value", "wholeText": "all stock", "goodWhen": "down"}],
  "headline": {"share": "old/value", "text": "of the stock is older than 180 days"},
- "tiles": [{"label": "Older than 180 days", "value": "old", "type": "money"},
-           {"label": "Share older than 180 days", "value": "old/value", "type": "percent", "goodWhen": "down"},
+ "tiles": [{"label": "Stock value", "value": "value", "type": "money"},
+           {"label": "91 to 180 days", "value": "d180", "type": "money", "of": "value", "ofText": "of all stock"},
            {"label": "Pieces", "value": "qty"}, {"label": "Brands", "value": "count"}],
- "blocks": [{"type": "ageing", "buckets": [{"value": "d90", "label": "0 to 90 days"},
+ "blocks": [{"type": "bridge"},
+            {"type": "ageing", "sort": "total", "show": "share", "buckets": [{"value": "d90", "label": "0 to 90 days"},
                {"value": "d180", "label": "91 to 180 days"}, {"value": "old", "label": "Over 180 days"}]},
-            {"type": "rank"},
-            {"type": "scatter", "x": {"value": "value", "label": "Stock value", "type": "money"},
-               "y": {"value": "old/value", "label": "Share older than 180 days", "type": "percent"}, "size": "qty", "sizeLabel": "pieces"},
+            {"type": "scatter", "title": "Where big and old meet", "x": {"value": "value", "label": "Stock value", "type": "money"},
+               "y": {"value": "old/value", "label": "Share over 180 days", "type": "percent", "goodWhen": "down"},
+               "size": "old", "sizeLabel": "value over 180 days"},
             {"type": "table", "groups": [{"label": "Stock value", "columns": [{"value": "value", "label": "Total"},
-               {"value": "old", "label": "Over 180 days"}, {"calc": "old/value", "label": "Share", "type": "percent"}]}]}]
+               {"value": "old", "label": "Over 180 days"}, {"calc": "old/value", "label": "Share", "type": "percent", "bar": true}]}]}]
 }
 ```
 - **Texts** may contain visible parameters: `{P_Company}` = the chosen label, `{P_Year:yy}` = last two digits,
@@ -57,37 +58,44 @@ Complete example: `templates/HtmlReport_Example.page.json` (sales, year against 
 | Setting | What it does |
 |---|---|
 | `context` | Small line above the headline: who and which period |
-| `measures` (1 to 4) | Main figures; the reader switches between them. `label`, `now`, optional `before`, `whole` + `wholeText`, `verb` ("are" for plurals), `goodWhen` ("down" when less is better) |
+| `measures` (1 to 4) | Main figures; the reader switches between them. `label`, `now`, optional `before`, `whole` + `wholeText` (what it is a part of: "all stock", "everything invoiced"; with `before`: the whole previous period), `verb` ("are" for plurals), `goodWhen` ("down" when less is better: the page then draws it in orange, the colour for "needs attention") |
 | `now`, `before`, `beforeText` | Needed with a `before` column: "FY{P_Year2:yy}", "FY{P_Year1:yy} to date", "at this point last year". The headline writes itself: "Sales are 4.2% higher than at this point last year" |
 | `headline` | Only without a comparison: `share` (a calculation) + `text` → "23% of the stock is older than 180 days" |
-| `tiles` (3 to 5) | `label`, `value`, `type`; optional `before` (shows the change), `target`, `goodWhen`, `note`; `only`: a column; rows where it is empty are left out (budgets); `none`: text when there is nothing |
+| `tiles` (3 to 5) | `label`, `value`, `type`; optional `before` (shows the change), `of` + `ofText` (shows "12% of all stock" with a small bar), `target`, `goodWhen`, `note`; `only`: a column; rows where it is empty are left out (budgets); `none`: text when there is nothing |
 | `item` | What one row is about: `id`, `name`, `one`, `many`. Clicking an item focuses the whole page on it |
 | `currency`, `notes` | Currency name after the big number; one short line at the bottom (definitions) |
 
 ## Blocks: pick by the question, in reading order
+**Three different shapes, not three lists.** The layout that works, with or without a comparison:
+1. full width: `bridge` (or `trend` when time is the story)
+2. side by side: `compare` or `ageing` on the left, `scatter` on the right
+3. `table`
+
 | Question | Block |
 |---|---|
-| What caused the change? | `bridge` (needs `before`) |
-| Who is ahead or behind last year? | `compare` (needs `before`) |
-| Who is biggest? | `rank` (not together with `compare`: same question) |
-| How old is it? | `ageing`: 2 to 6 `buckets`, newest first; `sort`: "total" for the largest first; `show`: "share" makes every bar 100% (use it when one item dwarfs the rest) |
+| What caused the change? Or, without `before`: what is it made of? | `bridge`: steps from last year to now, or from the biggest item up to the total with the few that make up half of it in a strong colour |
+| Who is ahead or behind last year? Or: how much of each item's whole is this? | `compare` (needs `before`, or a measure with `whole`: paid of invoiced, returned of sold) |
+| Who is biggest? | `bridge` answers it better. `rank` only when the page has no `bridge`, `compare` or `ageing` |
+| How old is it? | `ageing`: 2 to 6 `buckets`, newest first; `sort`: "total" for the largest first; `show`: "share" makes every bar 100% and prints the oldest share (usually the better choice next to `bridge`). With more than one measure give each bucket a list, one column per measure: `"value": ["v_old", "q_old"]` |
 | How does it develop? | `trend`: `data` (e.g. "months"), `x` (date column), `lines` (1 to 4 of `value`, `label`; `role`: "before" for last year), `step`: "day" for daily |
-| Is big also good? | `scatter`: `x`, `y` (`value`, `label`, `type`), `size`, `sizeLabel` |
-| The exact figures | `table` (always, once, last): `groups` of `columns` (`value` or `calc`, `label`; `bar`: true for a change column; `open`: false to start hidden) |
+| Is big also good? Where is the problem? | `scatter`: `x`, `y` (`value`, `label`, `type`), `size`, `sizeLabel`. `x` = an amount or a change, `y` = a share. `goodWhen`: "down" in `y` colours the items above the overall share orange |
+| The exact figures | `table` (always, once, last): `groups` of `columns` (`value` or `calc`, `label`; `bar`: true for a change or share column; `open`: false to start hidden) |
 
-`compare`, `rank` and `scatter` are half width: put two of them next to each other. `bridge`, `ageing` and `trend` are full width.
+`compare`, `ageing`, `rank` and `scatter` are half width: put two of them next to each other, or one gets stretched over the page. `bridge` and
+`trend` are full width.
 
 ## What makes it good
 - The headline answers the reader's first question in one sentence. Say it aloud: is it a sentence a manager would say?
 - The same chart twice (value and quantity) is one question, not two: keep the one that matters, show the other in the table.
-- No figure twice: tiles add to the headline, they don't repeat it. 2 or 3 charts, each with its own question.
+- No figure twice: tiles add to the headline, they don't repeat it. 3 charts, each with its own shape and its own question.
 - Plain words, no field names or codes. Short labels: "Share", not "% of Total Stock Value".
-- Titles: leave them out unless the automatic one is unclear.
+- Titles and captions: leave them out unless the automatic one is unclear. The page writes findings itself ("3 of 39 categories make up 50% of it").
+- Names like "Bedding · DECORATION" are shortened to "Bedding" in the charts when that is unique.
 - Less is better? (`stock`, `overdue`, `returns`): set `goodWhen`: "down", or good news turns red.
 
 ## Checks
-1. `validate_page(page, file)`: 0 errors.
+1. `validate_page(page, file)`: 0 errors, and no warning about the charts unless you can say why.
 2. Publish with `"page"`. The platform opens the page in a browser: script errors, totals against the report, cut-off texts.
 3. `preview_page(publication_id, params)`: Read the desktop and the phone picture. Look for empty cards, labels that say
-   nothing, a chart with one bar, numbers without a unit, red and green the wrong way round.
+   nothing, two charts that look alike or tell the same story, a chart with one bar, numbers without a unit, red and green the wrong way round.
 4. Do the same for a company with few rows.

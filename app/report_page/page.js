@@ -176,7 +176,7 @@ async function run(){
     const d=await loadData(me.signal);if(me!==job)return;
     V0=used;CTX={secs:(Date.now()-t0)/1000,at:new Date()};data=d;
     ROWS=d.main.rows.map(r=>({...r,_id:ITEM?String(r[ITEM.id]??''):'',_n:ITEM?String(r[ITEM.name]??r[ITEM.id]??'').trim()||'(no name)':''}));
-    if(!ROWS.some(r=>r._id===UI.focus))UI.focus=null;UI.all=false;UI.page=1;REP.rows=ROWS.length;
+    shortNames();if(!ROWS.some(r=>r._id===UI.focus))UI.focus=null;UI.all=false;UI.page=1;REP.rows=ROWS.length;
     if(ROWS.length){say('');$('main').hidden=false;render();REP.state='ready'}else{$('main').hidden=true;REP.state='empty';say('Nothing found for this selection.')}}
   catch(e){if(e.name==='AbortError')return;shownKey=null;drawFilters();REP.state='error';REP.message=e.message;say(`The report could not be loaded. ${e.message}`,true,run)}
   finally{clearInterval(timer);if(me===job){job=null;$('main').classList.remove('stale');$('progress').classList.remove('on')}}}
@@ -196,10 +196,18 @@ function items(rs){            // one entry per item, its rows added up
 const flat=v=>{const s=[...v].sort((a,b)=>b-a);return s.length>4&&s[0]>0&&s[s.length>>1]/s[0]<.02?1:null};
 // a code such as "100|124" only exists to keep rows apart; readers don't need to see it
 const codeOf=r=>ITEM.id!==ITEM.name&&!r._id.includes('|')?r._id:null;
+// "Bedding · DECORATION" is "Bedding" in a chart, unless there are two different Beddings
+let SHORT=new Map();
+function shortNames(){const by=new Map(),cut=n=>n.split(' · ')[0];for(const r of ROWS){const k=cut(r._n);by.set(k,(by.get(k)||new Set()).add(r._id))}
+  SHORT=new Map(ROWS.map(r=>[r._id,by.get(cut(r._n)).size===1?cut(r._n):r._n]))}
+const nick=r=>SHORT.get(r._id)||r._n;
 const one=()=>ITEM?.one||'row', many=()=>ITEM?.many||'rows', an=w=>(/^[aeiou]/i.test(w)?'an ':'a ')+w;
 const setFocus=c=>{if(!ITEM)return;UI.focus=UI.focus===c?null:c;hideTip();render()};
 const dim=id=>UI.focus!=null&&UI.focus!==id?' dim':'';
 const M=()=>MEAS[UI.measure], now=r=>r[M().now]||0, bef=r=>r[M().before]||0, upGood=m=>m.goodWhen!=='down';
+// an amount where less is better (old stock, overdue) is drawn in the warm accent, everywhere on the page
+const warm=()=>!M().before&&!upGood(M()), tone=()=>warm()?'var(--hot)':'var(--now)', tone2=()=>warm()?'var(--hot2)':'var(--now2)';
+const bucket=k=>Array.isArray(k.value)?k.value[UI.measure]:k.value, part=x=>pct(x,x>0&&x<.1?1:0);
 const hideTip=()=>{$('tip').hidden=true};
 function tipAt(title,lines,x,y){
   const t=$('tip');t.replaceChildren(el('strong',{},title),...lines.map(([k,v])=>el('div',{},el('span',{},k),el('b',{},v))));t.hidden=false;
@@ -207,6 +215,7 @@ function tipAt(title,lines,x,y){
 function tipOf(r){
   const m=M(),b=now(r),o=[[`${m.label} ${tx(CFG.now)}`.trim(),fmt(b,m.type)]];
   if(m.before){const l=bef(r);o.push([cap(tx(CFG.before)),fmt(l,m.type)],['Difference',fmt(b-l,m.type)],['Change',pct(chg(b,l))])}
+  else if(m.whole){const a=r[m.whole]||0;o.push([cap(tx(m.wholeText)),fmt(a,m.type)],['Share',pct(a>0?b/a:null)])}
   for(const t of CFG.tiles)if(t.type==='percent'&&!t.only&&!/\bcount\b/.test(t.value))o.push([tx(t.label),pct(calcRow(t.value,r))]);return o}
 function mark(r,label,lines,...k){
   const g=el('g',{class:'mark'+dim(r._id),tabindex:0,role:'button','aria-label':label},...k), show=(x,y)=>tipAt(r._n,lines(r),x,y);
@@ -217,7 +226,7 @@ const aria=r=>`${r._n}: ${fmt(now(r),M().type,true)}`+(M().before?`, ${pct(chg(n
 function delta(x,good,unit){
   if(x==null)return el('span',{},'no comparison');const flat=Math.abs(x)<.0005;
   return el('span',{class:flat||good==='none'?null:(x>0)===(good!=='down')?'good':'bad'},`${flat?'':x>0?'▲ ':'▼ '}${unit==='pt'?Math.abs(x*100).toFixed(1)+' pts':pct(Math.abs(x))}`)}
-const AGE=n=>({1:[2],2:[1,4],3:[0,2,4],4:[0,1,3,4],5:[0,1,2,3,4]}[n]||[0,1,2,3,4,5]).map(i=>`var(--a${i})`);
+const AGE=n=>[...({2:[1],3:[0,3],4:[0,2,4],5:[0,1,3,4]}[n]||[0,1,2,3,4]).map(i=>`var(--a${i})`),'var(--hot)'];   // blue, newest to older; the oldest in the accent
 function card(title,sub,legend,...kids){
   return el('section',{class:'card'},el('header',{},el('div',{},el('h2',{},title),sub?el('p',{},sub):null),
     legend?el('div',{class:'legend'},...legend.map(([c,t,dot])=>el('span',{class:dot?'dot':null,style:`--c:${c}`},t))):null),...kids)}
@@ -235,25 +244,26 @@ function hero(){
   let t;
   if(h?.share&&!UI.measure){const x=calc(h.share,rs);t=`${f?f._n+': ':''}${pct(x,0)} ${tx(h.text)}`}
   else if(m.before)t=c==null?`${subj} ${is} ${fmt(b,m.type,true)}, with nothing to compare`:Math.abs(c)<.0005?`${subj} ${is} level with ${than.replace(/^at /,'')}`:`${subj} ${is} ${pct(Math.abs(c))} ${c<0?'lower':'higher'} than ${than}`;
+  else if(m.whole&&num(m.whole,rs)>0)t=`${subj} ${is} ${part(b/num(m.whole,rs))} of ${tx(m.wholeText)}`;
   else{const n=items(rs).length;t=`${subj} ${is} ${fmt(b,m.type,true)}`+(f||!ITEM?'':` across ${full(n)} ${n===1?one():many()}`)}
   $('say').textContent=t;$('big').textContent=fmt(b,m.type,true);
   $('bigsub').textContent=[m.label.toLowerCase(),CFG.now?`in ${tx(CFG.now)}`:null].filter(Boolean).join(' ')+(m.type==='money'?`, ${tx(CFG.currency)||'company currency'}`:'');
   $('seg').hidden=MEAS.length<2;$('seg').replaceChildren(...MEAS.map((x,i)=>el('button',{type:'button','aria-pressed':String(i===UI.measure),onclick(){UI.measure=i;render()}},x.label)));
   const age=CFG.blocks.find(b=>b.type==='ageing');
-  if(m.before)track(rs,b,l,m);else if(age&&!UI.measure)segments(age.buckets.map(k=>[tx(k.label),num(k.value,rs)]),CFG.data.main.columns[age.buckets[0].value].type);else $('track').replaceChildren()}
+  if(m.before)track(rs,b,l,m);else if(age&&(!UI.measure||Array.isArray(age.buckets[0].value)))segments(age.buckets.map(k=>[tx(k.label),num(bucket(k),rs)]),CFG.data.main.columns[bucket(age.buckets[0])].type);else if(m.whole)track(rs,b,null,m);else $('track').replaceChildren()}
 const onNavy=(at,t,o=1)=>{const e=el('text',at,t);e.style.fill=`rgba(255,255,255,${o})`;e.style.fontSize='13px';return e};
 function track(rs,b,l,m){            // the whole previous period is the track, now is the fill, the same point before is the pin
-  const a=m.whole?num(m.whole,rs):null,box=$('track'),W=box.clientWidth,H=70,top=Math.max(a||0,b,l,1),x=v=>Math.max(0,v/top)*W,y=26,h=16,right=x(l)>W*.6,f=v=>fmt(v,m.type,true),small=W<480,whole=tx(m.wholeText)||'the whole period before';
-  const s=el('svg',{height:H,viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':`${f(b)} now, ${f(l)} ${tx(CFG.before)}`});
-  s.append(el('rect',{x:0,y,width:a!=null?x(a):W,height:h,rx:8,fill:'rgba(255,255,255,.17)'}),el('rect',{x:0,y,width:Math.max(x(b),b>0?8:0),height:h,rx:8,fill:'#519ced'}));
+  const a=m.whole?num(m.whole,rs):null,box=$('track'),W=box.clientWidth,y=m.before?26:4,H=y+44,top=Math.max(a||0,b,l,1),x=v=>Math.max(0,v/top)*W,h=16,right=x(l)>W*.6,f=v=>fmt(v,m.type,true),small=W<480,whole=tx(m.wholeText)||'the whole period before';
+  const s=el('svg',{height:H,viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':m.before?`${f(b)} now, ${f(l)} ${tx(CFG.before)}`:`${f(b)} of ${f(a)}`});
+  s.append(el('rect',{x:0,y,width:a!=null?x(a):W,height:h,rx:8,fill:'rgba(255,255,255,.17)'}),el('rect',{x:0,y,width:Math.max(x(b),b>0?8:0),height:h,rx:8,fill:warm()?'#f47a3d':'#519ced'}));
   if(l>0)s.append(el('rect',{x:Math.min(W-2.5,Math.max(0,x(l)-1.25)),y:y-8,width:2.5,height:h+16,rx:1,fill:'#fff'}),onNavy({x:Math.min(W,Math.max(0,x(l)+(right?-8:8))),y:y-10,'text-anchor':right?'end':'start'},`${f(l)} ${tx(CFG.before)}`));
-  if(a!=null){s.append(onNavy({x:0,y:y+h+22},a>0?`${pct(b/a,0)} of ${whole}`:f(b),.95));if(!small)s.append(onNavy({x:W,y:y+h+22,'text-anchor':'end'},`${cap(whole)}: ${f(a)}`,.75))}
+  if(a!=null){s.append(onNavy({x:0,y:y+h+22},a>0?`${part(b/a)} of ${whole}`:f(b),.95));if(!small)s.append(onNavy({x:W,y:y+h+22,'text-anchor':'end'},`${cap(whole)}: ${f(a)}`,.75))}
   box.replaceChildren(s)}
 function segments(parts,type){       // one whole split into ordered parts, light (first) to dark (last)
-  const box=$('track'),W=box.clientWidth,tot=parts.reduce((t,p)=>t+Math.max(0,p[1]),0)||1,all=['#e3effd','#b6d5f8','#84b9f3','#519ced','#2f7fe0','#1f63b8'],cols=all.slice(0,Math.max(parts.length,2));
+  const box=$('track'),W=box.clientWidth,tot=parts.reduce((t,p)=>t+Math.max(0,p[1]),0)||1,cols=[...({2:['#b6d5f8'],3:['#d3e5fb','#84b9f3'],4:['#d3e5fb','#84b9f3','#3f86dd']}[parts.length]||['#e3effd','#b6d5f8','#84b9f3','#519ced','#2f7fe0'].slice(0,parts.length-1)),'#f47a3d'];
   const s=el('svg',{role:'img','aria-label':parts.map(p=>`${p[0]} ${pct(p[1]/tot,0)}`).join(', ')});let x=0,lx=0,ly=54;
   parts.forEach(([n,v],i)=>{const w=Math.max(0,v)/tot*W,c=cols[i%cols.length],t=pct(Math.max(0,v)/tot,0);
-    if(w>.5){const g=el('g',{},el('rect',{x,y:2,width:Math.max(1,w-2),height:28,rx:4,fill:c}));if(w>t.length*8+14){const e=el('text',{x:x+8,y:21,class:'seglabel'},t);e.style.fill=i<4?'#10203c':'#fff';g.append(e)}
+    if(w>.5){const g=el('g',{},el('rect',{x,y:2,width:Math.max(1,w-2),height:28,rx:4,fill:c}));if(w>t.length*8+14){const e=el('text',{x:x+8,y:21,class:'seglabel'},t);e.style.fill='#10203c';g.append(e)}
       g.addEventListener('pointermove',e=>tipAt(n,[['Amount',fmt(v,type)],['Share',pct(v/tot)]],e.clientX,e.clientY));g.addEventListener('pointerleave',hideTip);s.append(g)}
     x+=w;const lw=n.length*6.8+34;if(lx&&lx+lw>W){lx=0;ly+=20}const e=onNavy({x:lx+15,y:ly},n,.85);s.append(el('rect',{x:lx,y:ly-9,width:9,height:9,rx:3,fill:c}),e);lx+=lw});
   s.setAttribute('height',ly+8);s.setAttribute('viewBox',`0 0 ${W} ${ly+8}`);box.replaceChildren(s)}
@@ -265,6 +275,7 @@ function tiles(){
     else{
       if(t.before){const o=calc(t.before,rs);out.push(delta(p?(o==null?null:v-o):chg(v,o),t.goodWhen,p?'pt':''),` from ${fmt(o,t.type,true)}`)}
       else if(t.target!=null)out.push(el('span',{class:(v>=t.target)===(t.goodWhen!=='down')?'good':'bad'},v>=t.target?'▲ above':'▼ below'),` the target of ${fmt(t.target,t.type,true)}`);
+      if(t.of){const w=calc(t.of,rs),q=w>0?v/w:null;out.push(`${q==null?'–':part(q)} ${tx(t.ofText)||'of the total'}`,el('i',{class:'meter'},el('i',{style:`width:${Math.max(0,Math.min(1,q||0))*100}%;background:var(--${t.goodWhen==='down'?'hot':'now'})`})))}
       if(t.only&&rs.length<rs0.length)out.push(`${out.length?', ':''}${items(rs).length} of ${items(rs0).length} ${many()}`);
       if(t.note)out.push((out.length?'. ':'')+tx(t.note))}
     return el('div',{class:'tile'},el('small',{},tx(t.label)),el('b',{},fmt(v,t.type,true)),el('p',{},...out))}))}
@@ -273,28 +284,43 @@ function tiles(){
 const bar=(x,y,w,h,end)=>{const r=Math.min(4,h,w/2);return end==='top'?`M${x} ${y+h}V${y+r}Q${x} ${y} ${x+r} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+h}Z`:`M${x} ${y}H${x+w}V${y+h-r}Q${x+w} ${y+h} ${x+w-r} ${y+h}H${x+r}Q${x} ${y+h} ${x} ${y+h-r}Z`};
 const gridX=(s,ts,x,h,f)=>{for(const t of ts)s.append(el('line',{class:'grid',x1:x(t),x2:x(t),y1:0,y2:h-22}),el('text',{x:x(t),y:h-6,'text-anchor':'middle'},f(t)))};
 const gridY=(s,ts,y,a,b,f)=>{for(const t of ts)s.append(el('line',{class:'grid',x1:a,x2:b,y1:y(t),y2:y(t)}),el('text',{x:a-10,y:y(t)+4,'text-anchor':'end'},f(t)))};
-const rowHit=(cy,W)=>el('rect',{class:'hit',x:0,y:cy-14,width:W,height:28,rx:7}), nameText=(r,cy,w)=>el('text',{x:0,y:cy+4,style:'fill:var(--ink)'},clip(r._n,w));
+const rowHit=(cy,W)=>el('rect',{class:'hit',x:0,y:cy-14,width:W,height:28,rx:7}), nameText=(r,cy,w)=>el('text',{x:0,y:cy+4,style:'fill:var(--ink)'},clip(nick(r),w));
+function waterfall(box,title,steps,f,join=true){      // steps: {n name, a from, b to, c colour, t total, r item, v amount}
+  const m=M(),W=box.clientWidth,H=PRINT?235:300,pad={t:22,r:4,b:40,l:52},ends=steps.flatMap(s=>[s.a,s.b]),hi=Math.max(...ends,1)*1.04,lo=Math.min(0,...ends),y=v=>pad.t+(hi-v)/(hi-lo)*(H-pad.t-pad.b),bw=(W-pad.l-pad.r)/steps.length,th=Math.min(m.before?24:34,bw*.5),s=el('svg',{width:W,height:H,role:'group','aria-label':title});
+  gridY(s,ticks(lo,hi),y,pad.l,W,axis);
+  steps.forEach((p,i)=>{const cx=pad.l+bw*(i+.5),y0=y(Math.max(p.a,p.b)),h=Math.max(2,Math.abs(y(p.a)-y(p.b))),up=p.b>=p.a;
+    const kids=[el('rect',{class:'hit',x:cx-bw/2+2,y:4,width:bw-4,height:H-6,rx:8}),el('path',{d:bar(cx-th/2,y0,th,h,p.t||up?'top':'bottom'),fill:p.c}),
+      el('text',{class:'v',x:cx,y:p.t||up?y0-7:y0+h+15,'text-anchor':'middle'},p.t?fmt(p.b,m.type,true):f(p.v)),...wrapText(p.n,bw-8).map((t,j)=>el('text',{x:cx,y:H-pad.b+20+j*15,'text-anchor':'middle'},t))];
+    if(join&&i<steps.length-1)s.append(el('line',{class:'grid',style:'stroke:var(--then)',x1:cx+th/2+2,x2:cx+bw-th/2-2,y1:y(p.b),y2:y(p.b)}));
+    s.append(p.r?mark(p.r,aria(p.r),m.before?tipOf:r=>[...tipOf(r),['Share of total',pct(now(r)/num(m.now,ROWS))]],...kids):el('g',{class:UI.focus!=null?'dim':null},...kids))});
+  box.replaceChildren(s)}
+const stepsFor=box=>Math.max(3,Math.min(10,Math.floor((box.clientWidth-52)/112)-(M().before?3:2)));
+function buildup(b){                  // no comparison: the biggest items stack up to the total
+  const box=el('div'),m=M(),all=items(ROWS).filter(r=>Math.abs(now(r))>=.5).sort((p,q)=>now(q)-now(p)),tot=num(m.now,ROWS),title=tx(b.title)||`What makes up ${m.label.toLowerCase()}`;
+  let k=0,acc=0;if(tot>0)while(k<all.length&&acc<tot/2)acc+=now(all[k++]);
+  const spread=tot>0&&all.slice(0,9).reduce((t,r)=>t+now(r),0)<tot*.4&&all.length>9;      // many small ones: a step called "691 others" would bury the rest
+  const sub=spread?`Spread out: it takes ${k} of ${all.length} ${many()} to make up half. These are the biggest`:!k?'':k===1?`${nick(all[0])} alone makes up ${pct(acc/tot,0)}`:`${k} of ${all.length} ${many()} make up ${pct(acc/tot,0)} of it`;
+  return{node:card(spread&&!b.title?`Biggest ${many()} by ${m.label.toLowerCase()}`:title,sub,!spread&&k&&k<all.length?[[tone(),k===1?'The biggest':`The top ${k}`],[tone2(),'The rest'],['var(--total)','Total']]:null,box),draw(){
+    const N=stepsFor(box)+(spread?2:0),top=all.slice(0,N),rest=all.slice(N),steps=[];let cur=0;
+    if(spread)return waterfall(box,title,top.map(r=>({n:nick(r),a:0,b:now(r),r,v:now(r),c:tone()})),v=>fmt(v,m.type,true),false);
+    top.forEach((r,i)=>{const v=now(r);steps.push({n:nick(r),a:cur,b:cur+v,r,v,c:i<k?tone():tone2()});cur+=v});
+    if(rest.length)steps.push({n:`${rest.length} other${rest.length>1?'s':''}`,a:cur,b:tot,v:tot-cur,c:tone2()});
+    steps.push({n:'Total',a:0,b:tot,t:1,c:'var(--total)'});waterfall(box,title,steps,v=>fmt(v,m.type,true))}}}
 const BLOCKS={
   bridge(b){                          // from the total before to the total now, one step per item
+    if(!M().before)return buildup(b);
     const box=el('div'),m=M(),d=items(ROWS).map(r=>({r,v:now(r)-bef(r)})).filter(x=>Math.abs(x.v)>=.5).sort((p,q)=>Math.abs(q.v)-Math.abs(p.v)),f=v=>(v>0?'+':'')+fmt(v,m.type,true),nm=m.label.toLowerCase(),title=tx(b.title)||`What moved ${nm}`;
-    const worst=d.find(x=>x.v<0),best=d.find(x=>x.v>0),sub=[worst?`${worst.r._n} took away the most (${f(worst.v)})`:null,best?`${best.r._n} added the most (${f(best.v)})`:null].filter(Boolean).join('. ');
+    const worst=d.find(x=>x.v<0),best=d.find(x=>x.v>0),sub=[worst?`${nick(worst.r)} took away the most (${f(worst.v)})`:null,best?`${nick(best.r)} added the most (${f(best.v)})`:null].filter(Boolean).join('. ');
     const G=['var(--up)','var(--down)'];if(!upGood(m))G.reverse();
     return{node:card(title,sub?sub+'.':'No change.',[[G[0],'Increase'],[G[1],'Decrease'],['var(--total)','Total']],box),draw(){
-      const W=box.clientWidth,H=PRINT?235:300,pad={t:22,r:4,b:40,l:52},N=Math.max(3,Math.min(10,Math.floor((W-pad.l)/112)-3)),top=d.slice(0,N).sort((p,q)=>p.v-q.v),rest=d.slice(N),l=num(m.before,ROWS),e=num(m.now,ROWS),o=rest.reduce((t,x)=>t+x.v,0);
-      const steps=[{n:cap(tx(CFG.before)),a:0,b:l,t:1}];let cur=l;
-      for(const x of top){steps.push({n:x.r._n,a:cur,b:cur+x.v,r:x.r,v:x.v});cur+=x.v}
-      if(rest.length)steps.push({n:`${rest.length} others`,a:cur,b:cur+o,v:o});
-      steps.push({n:cap(tx(CFG.now))||'Now',a:0,b:e,t:1});
-      const ends=steps.flatMap(s=>[s.a,s.b]),hi=Math.max(...ends,1)*1.04,lo=Math.min(0,...ends),y=v=>pad.t+(hi-v)/(hi-lo)*(H-pad.t-pad.b),bw=(W-pad.l-pad.r)/steps.length,th=Math.min(24,bw*.5),s=el('svg',{width:W,height:H,role:'group','aria-label':title});
-      gridY(s,ticks(lo,hi),y,pad.l,W,axis);
-      steps.forEach((p,i)=>{const cx=pad.l+bw*(i+.5),y0=y(Math.max(p.a,p.b)),h=Math.max(2,Math.abs(y(p.a)-y(p.b))),up=p.b>=p.a;
-        const kids=[el('rect',{class:'hit',x:cx-bw/2+2,y:4,width:bw-4,height:H-6,rx:8}),el('path',{d:bar(cx-th/2,y0,th,h,p.t||up?'top':'bottom'),fill:p.t?'var(--total)':G[up?0:1]}),
-          el('text',{class:'v',x:cx,y:p.t||up?y0-7:y0+h+15,'text-anchor':'middle'},p.t?fmt(p.b,m.type,true):f(p.v)),...wrapText(p.n,bw-8).map((t,j)=>el('text',{x:cx,y:H-pad.b+20+j*15,'text-anchor':'middle'},t))];
-        if(i<steps.length-1)s.append(el('line',{class:'grid',style:'stroke:var(--then)',x1:cx+th/2+2,x2:cx+bw-th/2-2,y1:y(p.b),y2:y(p.b)}));
-        s.append(p.r?mark(p.r,aria(p.r),tipOf,...kids):el('g',{class:UI.focus!=null?'dim':null},...kids))});
-      box.replaceChildren(s)}}},
+      const N=stepsFor(box),top=d.slice(0,N).sort((p,q)=>p.v-q.v),rest=d.slice(N),l=num(m.before,ROWS),e=num(m.now,ROWS),o=rest.reduce((t,x)=>t+x.v,0),c=v=>G[v>=0?0:1];
+      const steps=[{n:cap(tx(CFG.before)),a:0,b:l,t:1,c:'var(--total)'}];let cur=l;
+      for(const x of top){steps.push({n:nick(x.r),a:cur,b:cur+x.v,r:x.r,v:x.v,c:c(x.v)});cur+=x.v}
+      if(rest.length)steps.push({n:`${rest.length} others`,a:cur,b:cur+o,v:o,c:c(o)});
+      steps.push({n:cap(tx(CFG.now))||'Now',a:0,b:e,t:1,c:'var(--total)'});waterfall(box,title,steps,f)}}},
 
-  compare(b){                         // now against before, one line per item
+  compare(b){                         // now against before (or a part against its whole), one line per item
+    if(!M().before)return BLOCKS.part(b);
     const box=el('div'),m=M(),all=[...items(ROWS)].sort((p,q)=>now(q)-now(p)),{rs,more}=topList(all,b.top||12),title=tx(b.title)||`${m.label} by ${one()}`,ahead=all.filter(r=>now(r)>bef(r)).length;
     return{half:true,node:card(title,`${ahead} of ${all.length} ${many()} are above ${tx(CFG.before)}`,[['var(--then)',cap(tx(CFG.before)),1],['var(--now)',cap(tx(CFG.now))||'Now',1]],box,more),draw(){
       const W=box.clientWidth,nm=Math.min(165,W*.3),pr=66,rh=30,H=rs.length*rh+26,v=rs.flatMap(r=>[now(r),bef(r)]),hi=Math.max(...v,1),lo=Math.min(0,...v),x=v=>nm+10+(v-lo)/(hi-lo)*(W-nm-pr-22),s=el('svg',{width:W,height:H,role:'group','aria-label':title});
@@ -305,22 +331,32 @@ const BLOCKS={
           el('circle',{cx:x(l),cy,r:4.5,fill:'var(--then)',stroke:'var(--surface)','stroke-width':2}),el('circle',{cx:x(n),cy,r:6.5,fill:'var(--now)',stroke:'var(--surface)','stroke-width':2}),pc))});
       box.replaceChildren(s)}}},
 
+  part(b){
+    const box=el('div'),m=M(),of=r=>r[m.whole]||0,q=r=>of(r)>0?now(r)/of(r):null,all=[...items(ROWS)].sort((p,q)=>now(q)-now(p)),{rs,more}=topList(all,b.top||12),whole=tx(m.wholeText),title=tx(b.title)||`${m.label} against ${whole}`,worst=[...rs].sort((x,y)=>(q(y)??-1)-(q(x)??-1))[0];
+    return{half:true,node:card(title,worst&&q(worst)!=null?`${nick(worst)} has the highest share: ${part(q(worst))}`:'',[['var(--then)',cap(whole),1],[tone(),m.label,1]],box,more),draw(){
+      const W=box.clientWidth,nm=Math.min(190,W*.32),rh=30,H=rs.length*rh+26,v=rs.flatMap(r=>[now(r),of(r)]),hi=Math.max(...v,1),lo=Math.min(0,...v),x=v=>nm+10+(v-lo)/(hi-lo)*(W-nm-78),s=el('svg',{width:W,height:H,role:'group','aria-label':title,'data-flat':flat(rs.map(of))});
+      gridX(s,ticks(lo,hi,W<480?3:4),x,H,axis);
+      rs.forEach((r,i)=>{const cy=i*rh+rh/2,n=now(r),l=of(r);
+        s.append(mark(r,`${aria(r)}, ${pct(q(r))} of ${whole}`,tipOf,rowHit(cy,W),nameText(r,cy,nm),el('line',{x1:x(l),x2:x(n),y1:cy,y2:cy,stroke:'var(--then)','stroke-width':3,'stroke-linecap':'round',opacity:.5}),
+          el('circle',{cx:x(l),cy,r:4.5,fill:'var(--then)',stroke:'var(--surface)','stroke-width':2}),el('circle',{cx:x(n),cy,r:6.5,fill:tone(),stroke:'var(--surface)','stroke-width':2}),el('text',{x:W,y:cy+4,'text-anchor':'end',class:'v'},q(r)==null?'–':part(q(r)))))});
+      box.replaceChildren(s)}}},
+
   rank(b){                            // the biggest items
     const box=el('div'),m=M(),all=[...items(ROWS)].sort((p,q)=>now(q)-now(p)),{rs,more}=topList(all,b.top||12),tot=num(m.now,ROWS),title=tx(b.title)||`${m.label} by ${one()}`,t3=all.slice(0,3).reduce((t,r)=>t+now(r),0);
     const sub=all.length>5&&tot>0?`The top 3 make up ${pct(t3/tot,0)} of the total`:`${all.length} ${all.length===1?one():many()}`;
     return{half:true,node:card(title,sub,null,box,more),draw(){
       const W=box.clientWidth,nm=Math.min(190,W*.34),rh=30,H=rs.length*rh,hi=Math.max(...rs.map(now),1),lo=Math.min(0,...rs.map(now)),x=v=>nm+10+(v-lo)/(hi-lo)*(W-nm-84),s=el('svg',{width:W,height:H,role:'group','aria-label':title,'data-flat':flat(rs.map(now))});
       rs.forEach((r,i)=>{const cy=i*rh+rh/2,v=now(r),a=x(Math.min(0,v)),w=Math.max(2,Math.abs(x(v)-x(0)));
-        s.append(mark(r,aria(r),r=>[...tipOf(r),['Share of total',tot>0?pct(now(r)/tot):'–']],rowHit(cy,W),nameText(r,cy,nm),el('rect',{x:a,y:cy-8,width:w,height:16,rx:4,fill:v<0?'var(--down)':'var(--now)'}),el('text',{class:'v',x:a+w+7,y:cy+4},fmt(v,m.type,true))))});
+        s.append(mark(r,aria(r),r=>[...tipOf(r),['Share of total',tot>0?pct(now(r)/tot):'–']],rowHit(cy,W),nameText(r,cy,nm),el('rect',{x:a,y:cy-8,width:w,height:16,rx:4,fill:v<0?'var(--down)':tone()}),el('text',{class:'v',x:a+w+7,y:cy+4},fmt(v,m.type,true))))});
       box.replaceChildren(s)}}},
 
   ageing(b){                          // ordered buckets per item, light (newest) to dark (oldest)
-    const box=el('div'),B=b.buckets.map(k=>({k:k.value,n:tx(k.label)})),old=B.at(-1),t=r=>B.reduce((a,x)=>a+Math.max(0,r[x.k]||0),0),by=b.sort==='total'?t:r=>r[old.k]||0,all=[...items(ROWS)].sort((p,q)=>by(q)-by(p)||t(q)-t(p)),{rs,more}=topList(all,b.top||12),cols=AGE(B.length),share=b.show==='share',ty=CFG.data.main.columns[B[0].k].type,title=tx(b.title)||`Age by ${one()}`;
-    return{node:card(title,b.sort==='total'?'Largest first':`Most in "${old.n}" first`,B.map((x,i)=>[cols[i],x.n]),box,more),draw(){
+    const box=el('div'),B=b.buckets.map(k=>({k:bucket(k),n:tx(k.label)})),old=B.at(-1),t=r=>B.reduce((a,x)=>a+Math.max(0,r[x.k]||0),0),by=b.sort==='total'?t:r=>r[old.k]||0,all=[...items(ROWS)].sort((p,q)=>by(q)-by(p)||t(q)-t(p)),{rs,more}=topList(all,b.top||12),cols=AGE(B.length),share=b.show==='share',ty=CFG.data.main.columns[B[0].k].type,title=tx(b.title)||`Age by ${one()}`,aged=r=>t(r)>0?Math.max(0,r[old.k]||0)/t(r):0,top=[...rs].sort((p,q)=>aged(q)-aged(p))[0];
+    return{half:true,node:card(title,(b.sort==='total'?'Largest first. ':'')+(top&&aged(top)>0?`${nick(top)} is the oldest: ${part(aged(top))} in “${old.n}”`:`Nothing in “${old.n}”`),B.map((x,i)=>[cols[i],x.n]),box,more),draw(){
       const W=box.clientWidth,nm=Math.min(230,W*.3),rh=30,H=rs.length*rh+26,hi=share?1:Math.max(...rs.map(t),1),x=v=>nm+10+v/hi*(W-nm-84),s=el('svg',{width:W,height:H,role:'group','aria-label':title,'data-flat':share?null:flat(rs.map(t))});
       gridX(s,share?[0,.25,.5,.75,1]:ticks(0,hi,W<480?3:5),x,H,share?v=>pct(v,0):axis);
       rs.forEach((r,i)=>{const cy=i*rh+rh/2;let a=0;const segs=B.map((c,j)=>{const v=Math.max(0,r[c.k]||0)/(share?t(r)||1:1),w=x(a+v)-x(a),q=el('rect',{x:x(a),y:cy-8,width:Math.max(0,w>3?w-2:w),height:16,rx:w>6?2:0,fill:cols[j]});a+=v;return q});
-        s.append(mark(r,`${r._n}: ${B.map(c=>`${c.n} ${fmt(r[c.k]||0,ty,true)}`).join(', ')}`,r=>[...B.map(c=>[c.n,fmt(r[c.k]||0,ty)]),['Total',fmt(t(r),ty)]],rowHit(cy,W),nameText(r,cy,nm),...segs,el('text',{class:'v',x:x(a)+6,y:cy+4},fmt(t(r),ty,true))))});
+        s.append(mark(r,`${r._n}: ${B.map(c=>`${c.n} ${fmt(r[c.k]||0,ty,true)}`).join(', ')}`,r=>[...B.map(c=>[c.n,fmt(r[c.k]||0,ty)]),['Total',fmt(t(r),ty)]],rowHit(cy,W),nameText(r,cy,nm),...segs,el('text',{class:'v',x:x(a)+6,y:cy+4},share?part(aged(r)):fmt(t(r),ty,true))))});
       box.replaceChildren(s)}}},
 
   trend(b){                           // up to four lines over time
@@ -345,8 +381,8 @@ const BLOCKS={
 
   scatter(b){                         // two rates against each other, bubble = amount
     const box=el('div'),note=el('p',{class:'note'}),X=r=>calcRow(b.x.value,r),Y=r=>calcRow(b.y.value,r),Z=r=>calcRow(b.size,r),all=items(ROWS),fit=all.filter(r=>X(r)!=null&&Y(r)!=null&&Z(r)>0).sort((p,q)=>Z(q)-Z(p)),px=b.x.type==='percent',py=b.y.type==='percent',rs=fit.slice(0,100);
-    const fx=v=>px?(v>0&&/\bchange\b/.test(b.x.value)?'+':'')+pct(v,0):axis(v),fy=v=>py?pct(v,0):axis(v),xl=tx(b.x.label),yl=tx(b.y.label),zl=tx(b.sizeLabel)||'amount';
-    return{half:true,node:card(tx(b.title)||`${yl} against ${xl.toLowerCase()}`,`Each bubble is ${an(one())}. Higher means more ${yl.toLowerCase()}`+(b.size===b.x.value?'':`, bigger means more ${zl.toLowerCase()}`),null,box,note),draw(){
+    const fx=v=>px?(v>0&&/\bchange\b/.test(b.x.value)?'+':'')+pct(v,0):axis(v),fy=v=>py?pct(v,0):axis(v),xl=tx(b.x.label),yl=tx(b.y.label),zl=tx(b.sizeLabel)||'amount',mean=py&&b.y.goodWhen==='down'?calc(b.y.value,ROWS):null;
+    return{half:true,node:card(tx(b.title)||`${yl} against ${xl.toLowerCase()}`,`Each bubble is ${an(one())}. Height: ${yl.toLowerCase()}`+(b.size===b.x.value?'':`. Size: ${zl.toLowerCase()}`),mean==null?null:[['var(--hot)','Above overall',1],['var(--now)','Below',1]],box,note),draw(){
       const W=box.clientWidth,H=414,pad={t:14,r:24,b:44,l:50},cl=(v,a,c)=>Math.min(c,Math.max(a,v)),max=Math.max(...rs.map(Z),1);
       const range=(f,p)=>{const v=rs.map(f),lo=Math.min(0,...v),hi=Math.max(0,...v);return p?[lo<0?Math.max(-1,Math.floor(lo*4)/4):0,Math.max(.25,Math.min(1,Math.ceil(hi*4)/4))]:[lo,hi*1.05||1]};
       const[x0,x1]=range(X,px),[y0,y1]=range(Y,py),x=v=>pad.l+(cl(v,x0,x1)-x0)/(x1-x0)*(W-pad.l-pad.r),y=v=>H-pad.b-(cl(v,y0,y1)-y0)/(y1-y0)*(H-pad.t-pad.b),s=el('svg',{width:W,height:H,role:'group','aria-label':`${yl} against ${xl}`});
@@ -355,10 +391,10 @@ const BLOCKS={
       const placed=[],pts=rs.map(r=>({r,cx:x(X(r)),cy:y(Y(r)),rad:4+22*Math.min(1,Math.sqrt(30/rs.length))*Math.sqrt(Z(r)/max)})),avg=py?calc(b.y.value,ROWS):null,f=UI.focus;
       if(avg!=null){s.append(el('line',{class:'ref',x1:pad.l,x2:W-pad.r,y1:y(avg),y2:y(avg)}));placed.push([pad.l,y(avg)-1,W,y(avg)+1])}
       for(const p of[...pts.filter(p=>p.r._id!==f),...pts.filter(p=>p.r._id===f)])s.append(mark(p.r,`${p.r._n}: ${xl} ${fx(X(p.r))}, ${yl} ${fy(Y(p.r))}`,r=>[[xl,fmt(X(r),b.x.type)],[yl,fmt(Y(r),b.y.type)],[cap(zl),full(Z(r))]],
-        el('circle',{class:'hit',cx:p.cx,cy:p.cy,r:Math.max(12,p.rad+2)}),el('circle',{cx:p.cx,cy:p.cy,r:p.rad,fill:'var(--now)','fill-opacity':.62,stroke:'var(--surface)','stroke-width':2})));
-      if(avg!=null){const t=`Overall ${pct(avg)}`,w=t.length*6.6,yy=y(avg),hits=a=>pts.filter(p=>p.cx+p.rad>a&&p.cx-p.rad<a+w&&p.cy+p.rad>yy-20&&p.cy-p.rad<yy).length,R=W-pad.r-w,a=hits(pad.l+4)<hits(R)?pad.l+4:R;
-        s.append(el('text',{x:a,y:yy-7,style:'fill:var(--ink);stroke:var(--surface);stroke-width:4px;paint-order:stroke;pointer-events:none'},t));placed.push([a,yy-20,a+w,yy])}
-      for(const p of f!=null?pts.filter(p=>p.r._id===f):pts.slice(0,9)){const n=clip(p.r._n,170),w=n.length*6.6;
+        el('circle',{class:'hit',cx:p.cx,cy:p.cy,r:Math.max(12,p.rad+2)}),el('circle',{cx:p.cx,cy:p.cy,r:p.rad,fill:mean!=null&&Y(p.r)>mean?'var(--hot)':'var(--now)','fill-opacity':.62,stroke:'var(--surface)','stroke-width':2})));
+      if(avg!=null){const t=`Overall ${pct(avg)}`,w=t.length*6.6,yy=y(avg),R=W-pad.r-w,hits=([a,d])=>pts.filter(p=>p.cx+p.rad>a&&p.cx-p.rad<a+w&&p.cy+p.rad>yy+d-13&&p.cy-p.rad<yy+d+4).length,[a,d]=[[R,-7],[pad.l+4,-7],[R,17],[pad.l+4,17],[(pad.l+R)/2,-7],[(pad.l+R)/2,17]].map(o=>[hits(o),o]).sort((p,q)=>p[0]-q[0])[0][1];
+        s.append(el('text',{x:a,y:yy+d,style:'fill:var(--ink);stroke:var(--surface);stroke-width:4px;paint-order:stroke;pointer-events:none'},t));placed.push([a,yy+d-13,a+w,yy+d+4])}
+      for(const p of f!=null?pts.filter(p=>p.r._id===f):pts.slice(0,9)){const n=clip(nick(p.r),170),w=n.length*6.6;
         for(const[lx,ly]of[[p.cx+p.rad+5,p.cy+4],[p.cx-p.rad-5-w,p.cy+4],[p.cx-w/2,p.cy-p.rad-6],[p.cx-w/2,p.cy+p.rad+15]]){const q=[lx,ly-12,lx+w,ly+4];
           if(q[0]<pad.l||q[2]>W||q[1]<0||q[3]>H-pad.b||placed.some(o=>q[0]<o[2]&&q[2]>o[0]&&q[1]<o[3]&&q[3]>o[1])||(f==null&&pts.some(o=>o!==p&&o.cx+o.rad>q[0]&&o.cx-o.rad<q[2]&&o.cy+o.rad>q[1]&&o.cy-o.rad<q[3])))continue;
           placed.push(q);s.append(el('text',{x:lx,y:ly,style:'fill:var(--ink);pointer-events:none'},n));break}}
@@ -386,7 +422,8 @@ function fillTable(t,more){
   const on=k=>UI.sort?UI.sort[0]===k:ITEM&&k!=='_n'&&k.value===m.now,dir=()=>UI.sort?UI.sort[1]:-1;
   const hd=(k,n,first,text)=>el('th',{class:cls(first&&'gs',text&&'t'),scope:'col','aria-sort':on(k)?(dir()<0?'descending':'ascending'):null},el('button',{type:'button',onclick(){UI.sort=[k,on(k)?-dir():text?1:-1];fillTable(t,more)}},n+(on(k)?(dir()<0?' ↓':' ↑'):'')));
   const cell=(c,v,first,total)=>{const neg=typeof v==='number'&&v<0,chart=c.bar&&!total,td=el('td',{class:cls(first&&'gs',isText(c)&&'t',neg&&'neg',v==null&&'nil',chart&&'pc'),title:c.type==='text'&&v?v:null},total&&v==null?'':fmt(v,c.type));
-    if(chart&&v!=null){const w=Math.min(1,Math.abs(v))*42;td.append(el('i',{style:`background:var(--${neg?'down':'up'});width:${w}px;right:${neg?51:51-w}px`}))}return td};
+    if(chart&&v!=null&&!/\bchange\b/.test(c.calc||''))td.append(el('i',{style:`background:${tone()};left:14px;width:${Math.max(0,Math.min(1,v))*82}px`}));
+    else if(chart&&v!=null){const w=Math.min(1,Math.abs(v))*42;td.append(el('i',{style:`background:var(--${neg?'down':'up'});width:${w}px;right:${neg?51:51-w}px`}))}return td};
   t.replaceChildren(el('thead',{},el('tr',{},ITEM?el('th',{}):null,...G.map(g=>el('th',{class:'gs',colspan:g.columns.length},tx(g.label)))),el('tr',{},ITEM?hd('_n',cap(one()),false,true):null,...cols.map(({c,first})=>hd(c,tx(c.label),first,isText(c))))),
     el('tbody',{},...rows.map(r=>el('tr',{class:UI.focus!=null&&UI.focus===r._id?'on':null,tabindex:ITEM?0:null,onclick:()=>setFocus(r._id),onkeydown(e){if(e.key==='Enter')setFocus(r._id)}},
       ITEM?el('td',{title:r._n},codeOf(r)?el('small',{},codeOf(r)):null,r._n):null,...cols.map(({c,first})=>cell(c,cellOf(c,r),first))))),
@@ -401,7 +438,7 @@ function saveCsv(){
 // ---------------------------------------------------------------- the page
 function render(){
   hero();tiles();const old=document.querySelector('.scroll'),at=old?.scrollTop||0,side=old?.scrollLeft||0;
-  const bs=CFG.blocks.filter(b=>(b.type!=='bridge'&&b.type!=='compare')||M().before).map(b=>BLOCKS[b.type](b)),out=[];
+  const bs=CFG.blocks.filter(b=>b.type!=='compare'||M().before||M().whole).map(b=>BLOCKS[b.type](b)),out=[];
   for(let i=0;i<bs.length;i++){if(bs[i].half&&bs[i+1]?.half){out.push(el('div',{class:'two'},bs[i].node,bs[i+1].node));i++}else out.push(bs[i].node)}
   $('blocks').replaceChildren(...out);bs.forEach(b=>b.draw());const sc=document.querySelector('.scroll');sc.scrollTop=at;sc.scrollLeft=side;
   // the page adds its own rows up again and compares with the report's totals

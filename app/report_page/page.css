@@ -145,3 +145,9 @@ svg .cross{stroke:var(--ink2);stroke-width:1}
 :root[data-theme=dark]{--a0:#cce3fd;--a1:#9dc8f7;--a2:#6aabf1;--a3:#338ced;--a4:#2370cd;--a5:#1b5fb4}
 td.t{text-align:left;max-width:280px;overflow:hidden;text-overflow:ellipsis}
 th.t button{text-align:left}
+/* accent for the part that needs attention (old, overdue); the lighter steps are "the rest" */
+:root{--hot:#e0661a;--hot2:#f3c3a0;--now2:#b6d5f8}
+:root[data-theme=dark]{--hot:#e8702f;--hot2:#7d4a2c;--now2:#2d5384}
+.meter{display:block;height:4px;border-radius:2px;background:var(--line);margin-top:7px;overflow:hidden}
+.meter i{display:block;height:100%;border-radius:2px}
+.two .card header:has(.legend>:nth-child(3)){flex-wrap:wrap;gap:8px}.two .card header:has(.legend>:nth-child(3))>div:first-child{flex:1 0 100%}
