@@ -18,7 +18,7 @@ ENGINE = Path(__file__).with_name("report_page")
 TYPES = ("text", "date", "number", "money", "percent", "decimal")
 BLOCKS = {  # allowed keys per block ("type" is implied)
     "bridge": {"title"}, "compare": {"title", "top"}, "rank": {"title", "top"},
-    "ageing": {"title", "top", "sort", "buckets"}, "trend": {"title", "subtitle", "data", "x", "step", "lines"},
+    "ageing": {"title", "top", "sort", "show", "buckets"}, "trend": {"title", "subtitle", "data", "x", "step", "lines"},
     "scatter": {"title", "x", "y", "size", "sizeLabel"}, "table": {"title", "groups"},
 }
 TOP = {"title", "context", "now", "before", "beforeText", "currency", "notes", "headline", "data", "item", "measures",
@@ -269,6 +269,8 @@ def check(spec, rdl_path):
             err(f"{w} needs 'item' (what one row is about).")
         if typ == "ageing":
             bs = dicts(b.get("buckets"), w + ".buckets")
+            if b.get("show") not in (None, "amount", "share"):
+                err(f"{w}: show is \"amount\" or \"share\".")
             if not 2 <= len(bs) <= 6:
                 err(f"{w}: give 2 to 6 buckets, newest first.")
             for x in bs:

@@ -289,8 +289,15 @@ def test_link_is_only_given_when_the_page_passes(server, files, agent, monkeypat
     assert given or "Totals differ" in agent[-1]
 
 
+def test_designer_looks_once_then_the_link_is_handed_over(server, files, agent, monkeypatch):
+    monkeypatch.setattr(pagecheck, "run", lambda *a, **k: result())
+    first = run(orchestrator._publish({"id": 1}, {"file": files[0], "page": files[1], "title": TITLE, "final_folder": FINAL}))
+    again = run(orchestrator._publish({"id": 1}, {"publication_id": 1, "file": files[0], "page": files[1]}))
+    assert first == orchestrator._LOOK and again == orchestrator._HAND_OVER
+
+
 def test_classic_publish_never_opens_a_browser(server, files, agent):
-    run(orchestrator._publish({"id": 1}, {"file": files[0], "title": TITLE, "final_folder": FINAL}))   # pagecheck.run is blocked
+    assert run(orchestrator._publish({"id": 1}, {"file": files[0], "title": TITLE, "final_folder": FINAL})) is None   # pagecheck.run is blocked
     assert "Test link:" in agent[-1] and "HTML" not in agent[-1]
 
 

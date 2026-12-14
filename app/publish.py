@@ -104,10 +104,20 @@ def check_page(pid, params=None, shots=True):
     start = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 60))
     res = pagecheck.run(ssrs.page_link(p["server"], p["test_path"] + PAGE), params or {},
                         str(out_dir / f"pub{pid} page") if shots else None)
-    old = json.loads(p.get("page_check") or "{}").get("runs", [])
-    res["runs"] = [*old, [start, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() + 60))]][-40:]
+    was = json.loads(p.get("page_check") or "{}")
+    res["looked"] = was.get("looked", False)
+    res["runs"] = [*was.get("runs", []), [start, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() + 60))]][-40:]
     db.x("update publications set page_check=? where id=?", (json.dumps(res), pid))
     return res
+
+
+def first_look(pid):
+    """True once per publication: the designer still has to look at this page before the human gets the link."""
+    res = json.loads(get(pid).get("page_check") or "{}")
+    if res.get("looked"):
+        return False
+    db.x("update publications set page_check=? where id=?", (json.dumps({**res, "looked": True}), pid))
+    return True
 
 
 def page_text(res):

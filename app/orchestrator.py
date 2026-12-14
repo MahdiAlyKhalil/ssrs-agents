@@ -110,7 +110,9 @@ async def route(agent_id, text, depth, from_task=False, task_id=None):
             if not agent["can_delegate"]:
                 db.add_message(agent_id, "system", "Only the manager may publish to the test folder.")
                 continue
-            await _publish(agent, data)
+            wake = await _publish(agent, data)
+            if wake:          # HTML reports: the manager goes on by itself (look, fix, hand over the link)
+                spawn(dispatch(agent_id, wake, depth + 1, conv=db.CONV.get()))
         elif kind == "lesson":
             for it in (data if isinstance(data, list) else [data]):
                 try:
@@ -260,11 +262,17 @@ async def _batch_check(t):
     spawn(dispatch(mgr, report, t["depth"] + 1, conv=t["conv_id"]))
 
 
-_LOOK = ("HTML report: before you give the human the link, have the designer LOOK at both screenshots (desktop and phone) "
-         "and fix any ⚠ above or anything unclear, empty or crowded; then publish once more with this publication_id.\n")
+_LOOK = ("The HTML report is in test and passed the platform's checks (see the platform note). The human does NOT have the "
+         "link from you yet. Now have the designer look at the page with preview_page (give the publication_id, both files and "
+         "the test parameters), fix every ⚠ and anything unclear, empty or crowded, and then publish once more with the "
+         "publication_id, \"file\" and \"page\". Tell the human in one sentence that the design is being polished.")
+_HAND_OVER = ("The polished HTML report is in test and passed the platform's checks (see the platform note). Give the human the "
+              "link now: what the page answers, in one or two sentences, then the assumptions and what is still open.")
+_REPAIR = "The HTML report did not pass the platform's checks (see the platform note). Have the team fix it and publish again."
 
 
 async def _publish(agent, d):
+    """Returns the manager's next instruction for an HTML report; None for a classic one (the human tests the link)."""
     from . import publish
     upd = d.get("publication_id")
     try:
@@ -298,15 +306,15 @@ async def _publish(agent, d):
                              f"Have the team fix the workspace file, then send a publish block with "
                              f'{{"publication_id": {pid}, "file": "...", {page_key}"test_params": [...]}} to replace the test copy '
                              f"(it is re-tested automatically). If a parameter value was missing, pass test_params.{w}")
-        return
+        return _REPAIR if html else None
     db.note(agent["id"], f"🚀 Publication #{pid} {'was updated' if upd else 'is on the test server'}: {r['test_path']}\n"
                          f"Test link: {r['test_link']}\n"
                          f"Automatic test run passed:\n{tested}\n"
-                         + (_LOOK if html else "")
                          + (f"Number reserved: {r['number']} → final name {r['final_name']} in {r['final_folder']}\n"
                             if r.get("number") else "")
                          + (f"Next: {r['next']}" if r.get("next") else "Next: the human re-tests the same link.") + w
                          + _open_list(d.get("title") or (publish.get(pid) or {}).get("title")))
+    return (_LOOK if publish.first_look(pid) else _HAND_OVER) if html else None
 
 
 def _open_list(topic):

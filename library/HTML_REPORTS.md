@@ -12,7 +12,7 @@ Complete example: `templates/HtmlReport_Example.page.json` (sales, year against 
   whole previous period (the headline bar then shows how far along we are).
 - Every figure the page uses must be a column of the report's table: a detail cell `=Fields!X.Value` and a total cell
   `=Sum(Fields!X.Value)`. The page proves itself against those totals. Text and code columns need no total.
-- The item needs a code (unique) and a name. Rows with the same code are added up in the charts.
+- The item needs a code (unique) and a name. A combined code with `|` ("100|124") stays hidden from readers. Rows with the same code are added up in the charts.
 - A chart over time needs a **second table** in the RDL with its own small dataset: one row per month with a real
   date (first day of the month). Put it below the main table; it is useful in the classic view too. Give its detail
   group its own name (e.g. `MonthDetails`).
@@ -70,7 +70,7 @@ Complete example: `templates/HtmlReport_Example.page.json` (sales, year against 
 | What caused the change? | `bridge` (needs `before`) |
 | Who is ahead or behind last year? | `compare` (needs `before`) |
 | Who is biggest? | `rank` (not together with `compare`: same question) |
-| How old is it? | `ageing`: 2 to 6 `buckets`, newest first; `sort`: "total" for the largest first |
+| How old is it? | `ageing`: 2 to 6 `buckets`, newest first; `sort`: "total" for the largest first; `show`: "share" makes every bar 100% (use it when one item dwarfs the rest) |
 | How does it develop? | `trend`: `data` (e.g. "months"), `x` (date column), `lines` (1 to 4 of `value`, `label`; `role`: "before" for last year), `step`: "day" for daily |
 | Is big also good? | `scatter`: `x`, `y` (`value`, `label`, `type`), `size`, `sizeLabel` |
 | The exact figures | `table` (always, once, last): `groups` of `columns` (`value` or `calc`, `label`; `bar`: true for a change column; `open`: false to start hidden) |
@@ -79,6 +79,7 @@ Complete example: `templates/HtmlReport_Example.page.json` (sales, year against 
 
 ## What makes it good
 - The headline answers the reader's first question in one sentence. Say it aloud: is it a sentence a manager would say?
+- The same chart twice (value and quantity) is one question, not two: keep the one that matters, show the other in the table.
 - No figure twice: tiles add to the headline, they don't repeat it. 2 or 3 charts, each with its own question.
 - Plain words, no field names or codes. Short labels: "Share", not "% of Total Stock Value".
 - Titles: leave them out unless the automatic one is unclear.

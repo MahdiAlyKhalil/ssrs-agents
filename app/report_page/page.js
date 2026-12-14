@@ -192,6 +192,10 @@ function items(rs){            // one entry per item, its rows added up
   const m=new Map();for(const r of rs){let g=m.get(r._id);if(!g)m.set(r._id,g=[]);g.push(r)}
   const out=[...m.values()].map(g=>{const o={_id:g[0]._id,_n:g[0]._n};for(const[k,c]of Object.entries(CFG.data.main.columns))o[k]=c.type==='text'||c.type==='date'?g[0][k]:sum(g,k);return o});
   memo.set(rs,out);return out}
+// one giant next to bars too small to read: the platform's page check reports it
+const flat=v=>{const s=[...v].sort((a,b)=>b-a);return s.length>4&&s[0]>0&&s[s.length>>1]/s[0]<.02?1:null};
+// a code such as "100|124" only exists to keep rows apart; readers don't need to see it
+const codeOf=r=>ITEM.id!==ITEM.name&&!r._id.includes('|')?r._id:null;
 const one=()=>ITEM?.one||'row', many=()=>ITEM?.many||'rows', an=w=>(/^[aeiou]/i.test(w)?'an ':'a ')+w;
 const setFocus=c=>{if(!ITEM)return;UI.focus=UI.focus===c?null:c;hideTip();render()};
 const dim=id=>UI.focus!=null&&UI.focus!==id?' dim':'';
@@ -305,17 +309,17 @@ const BLOCKS={
     const box=el('div'),m=M(),all=[...items(ROWS)].sort((p,q)=>now(q)-now(p)),{rs,more}=topList(all,b.top||12),tot=num(m.now,ROWS),title=tx(b.title)||`${m.label} by ${one()}`,t3=all.slice(0,3).reduce((t,r)=>t+now(r),0);
     const sub=all.length>5&&tot>0?`The top 3 make up ${pct(t3/tot,0)} of the total`:`${all.length} ${all.length===1?one():many()}`;
     return{half:true,node:card(title,sub,null,box,more),draw(){
-      const W=box.clientWidth,nm=Math.min(190,W*.34),rh=30,H=rs.length*rh,hi=Math.max(...rs.map(now),1),lo=Math.min(0,...rs.map(now)),x=v=>nm+10+(v-lo)/(hi-lo)*(W-nm-84),s=el('svg',{width:W,height:H,role:'group','aria-label':title});
+      const W=box.clientWidth,nm=Math.min(190,W*.34),rh=30,H=rs.length*rh,hi=Math.max(...rs.map(now),1),lo=Math.min(0,...rs.map(now)),x=v=>nm+10+(v-lo)/(hi-lo)*(W-nm-84),s=el('svg',{width:W,height:H,role:'group','aria-label':title,'data-flat':flat(rs.map(now))});
       rs.forEach((r,i)=>{const cy=i*rh+rh/2,v=now(r),a=x(Math.min(0,v)),w=Math.max(2,Math.abs(x(v)-x(0)));
         s.append(mark(r,aria(r),r=>[...tipOf(r),['Share of total',tot>0?pct(now(r)/tot):'–']],rowHit(cy,W),nameText(r,cy,nm),el('rect',{x:a,y:cy-8,width:w,height:16,rx:4,fill:v<0?'var(--down)':'var(--now)'}),el('text',{class:'v',x:a+w+7,y:cy+4},fmt(v,m.type,true))))});
       box.replaceChildren(s)}}},
 
   ageing(b){                          // ordered buckets per item, light (newest) to dark (oldest)
-    const box=el('div'),B=b.buckets.map(k=>({k:k.value,n:tx(k.label)})),old=B.at(-1),t=r=>B.reduce((a,x)=>a+Math.max(0,r[x.k]||0),0),by=b.sort==='total'?t:r=>r[old.k]||0,all=[...items(ROWS)].sort((p,q)=>by(q)-by(p)||t(q)-t(p)),{rs,more}=topList(all,b.top||12),cols=AGE(B.length),ty=CFG.data.main.columns[B[0].k].type,title=tx(b.title)||`Age by ${one()}`;
+    const box=el('div'),B=b.buckets.map(k=>({k:k.value,n:tx(k.label)})),old=B.at(-1),t=r=>B.reduce((a,x)=>a+Math.max(0,r[x.k]||0),0),by=b.sort==='total'?t:r=>r[old.k]||0,all=[...items(ROWS)].sort((p,q)=>by(q)-by(p)||t(q)-t(p)),{rs,more}=topList(all,b.top||12),cols=AGE(B.length),share=b.show==='share',ty=CFG.data.main.columns[B[0].k].type,title=tx(b.title)||`Age by ${one()}`;
     return{node:card(title,b.sort==='total'?'Largest first':`Most in "${old.n}" first`,B.map((x,i)=>[cols[i],x.n]),box,more),draw(){
-      const W=box.clientWidth,nm=Math.min(230,W*.3),rh=30,H=rs.length*rh+26,hi=Math.max(...rs.map(t),1),x=v=>nm+10+v/hi*(W-nm-84),s=el('svg',{width:W,height:H,role:'group','aria-label':title});
-      gridX(s,ticks(0,hi,W<480?3:5),x,H,axis);
-      rs.forEach((r,i)=>{const cy=i*rh+rh/2;let a=0;const segs=B.map((c,j)=>{const v=Math.max(0,r[c.k]||0),w=x(a+v)-x(a),q=el('rect',{x:x(a),y:cy-8,width:Math.max(0,w>3?w-2:w),height:16,rx:w>6?2:0,fill:cols[j]});a+=v;return q});
+      const W=box.clientWidth,nm=Math.min(230,W*.3),rh=30,H=rs.length*rh+26,hi=share?1:Math.max(...rs.map(t),1),x=v=>nm+10+v/hi*(W-nm-84),s=el('svg',{width:W,height:H,role:'group','aria-label':title,'data-flat':share?null:flat(rs.map(t))});
+      gridX(s,share?[0,.25,.5,.75,1]:ticks(0,hi,W<480?3:5),x,H,share?v=>pct(v,0):axis);
+      rs.forEach((r,i)=>{const cy=i*rh+rh/2;let a=0;const segs=B.map((c,j)=>{const v=Math.max(0,r[c.k]||0)/(share?t(r)||1:1),w=x(a+v)-x(a),q=el('rect',{x:x(a),y:cy-8,width:Math.max(0,w>3?w-2:w),height:16,rx:w>6?2:0,fill:cols[j]});a+=v;return q});
         s.append(mark(r,`${r._n}: ${B.map(c=>`${c.n} ${fmt(r[c.k]||0,ty,true)}`).join(', ')}`,r=>[...B.map(c=>[c.n,fmt(r[c.k]||0,ty)]),['Total',fmt(t(r),ty)]],rowHit(cy,W),nameText(r,cy,nm),...segs,el('text',{class:'v',x:x(a)+6,y:cy+4},fmt(t(r),ty,true))))});
       box.replaceChildren(s)}}},
 
@@ -342,7 +346,7 @@ const BLOCKS={
   scatter(b){                         // two rates against each other, bubble = amount
     const box=el('div'),note=el('p',{class:'note'}),X=r=>calcRow(b.x.value,r),Y=r=>calcRow(b.y.value,r),Z=r=>calcRow(b.size,r),all=items(ROWS),fit=all.filter(r=>X(r)!=null&&Y(r)!=null&&Z(r)>0).sort((p,q)=>Z(q)-Z(p)),px=b.x.type==='percent',py=b.y.type==='percent',rs=fit.slice(0,100);
     const fx=v=>px?(v>0&&/\bchange\b/.test(b.x.value)?'+':'')+pct(v,0):axis(v),fy=v=>py?pct(v,0):axis(v),xl=tx(b.x.label),yl=tx(b.y.label),zl=tx(b.sizeLabel)||'amount';
-    return{half:true,node:card(tx(b.title)||`${yl} against ${xl.toLowerCase()}`,`Each bubble is ${an(one())}, sized by ${zl.toLowerCase()}`,null,box,note),draw(){
+    return{half:true,node:card(tx(b.title)||`${yl} against ${xl.toLowerCase()}`,`Each bubble is ${an(one())}. Higher means more ${yl.toLowerCase()}`+(b.size===b.x.value?'':`, bigger means more ${zl.toLowerCase()}`),null,box,note),draw(){
       const W=box.clientWidth,H=414,pad={t:14,r:24,b:44,l:50},cl=(v,a,c)=>Math.min(c,Math.max(a,v)),max=Math.max(...rs.map(Z),1);
       const range=(f,p)=>{const v=rs.map(f),lo=Math.min(0,...v),hi=Math.max(0,...v);return p?[lo<0?Math.max(-1,Math.floor(lo*4)/4):0,Math.max(.25,Math.min(1,Math.ceil(hi*4)/4))]:[lo,hi*1.05||1]};
       const[x0,x1]=range(X,px),[y0,y1]=range(Y,py),x=v=>pad.l+(cl(v,x0,x1)-x0)/(x1-x0)*(W-pad.l-pad.r),y=v=>H-pad.b-(cl(v,y0,y1)-y0)/(y1-y0)*(H-pad.t-pad.b),s=el('svg',{width:W,height:H,role:'group','aria-label':`${yl} against ${xl}`});
@@ -385,7 +389,7 @@ function fillTable(t,more){
     if(chart&&v!=null){const w=Math.min(1,Math.abs(v))*42;td.append(el('i',{style:`background:var(--${neg?'down':'up'});width:${w}px;right:${neg?51:51-w}px`}))}return td};
   t.replaceChildren(el('thead',{},el('tr',{},ITEM?el('th',{}):null,...G.map(g=>el('th',{class:'gs',colspan:g.columns.length},tx(g.label)))),el('tr',{},ITEM?hd('_n',cap(one()),false,true):null,...cols.map(({c,first})=>hd(c,tx(c.label),first,isText(c))))),
     el('tbody',{},...rows.map(r=>el('tr',{class:UI.focus!=null&&UI.focus===r._id?'on':null,tabindex:ITEM?0:null,onclick:()=>setFocus(r._id),onkeydown(e){if(e.key==='Enter')setFocus(r._id)}},
-      ITEM?el('td',{title:r._n},ITEM.id!==ITEM.name?el('small',{},r._id):null,r._n):null,...cols.map(({c,first})=>cell(c,cellOf(c,r),first))))),
+      ITEM?el('td',{title:r._n},codeOf(r)?el('small',{},codeOf(r)):null,r._n):null,...cols.map(({c,first})=>cell(c,cellOf(c,r),first))))),
     el('tfoot',{},el('tr',{},ITEM?el('td',{},'Total'+(UI.q?` (all ${many()})`:'')):null,...cols.map(({c,first},i)=>{const v=totalOf(c);return!ITEM&&!i&&v==null?el('td',{},'Total'):cell(c,v,first,true)}))));
   more.hidden=rows.length>=all.length;more.textContent=`Show more (${full(all.length-rows.length)} left)`}
 function saveCsv(){
@@ -423,6 +427,7 @@ window.__audit=()=>{
     const b=s.getBoundingClientRect(),n=(s.getAttribute('aria-label')||'chart').slice(0,60),ts=[...s.querySelectorAll('text')].map(t=>({t:t.textContent,r:t.getBoundingClientRect()})).filter(x=>x.r.width);
     for(const x of ts)if(x.r.left<b.left-4||x.r.right>b.right+4)o.push(`"${x.t}" is cut off in "${n}"`);
     for(let i=0;i<ts.length;i++)for(let j=i+1;j<ts.length;j++){const p=ts[i].r,q=ts[j].r,w=Math.min(p.right,q.right)-Math.max(p.left,q.left),h=Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top);if(w>3&&h>6)o.push(`"${ts[i].t}" overlaps "${ts[j].t}" in "${n}"`)}}
+  for(const s of document.querySelectorAll('svg[data-flat]'))o.push(`"${s.getAttribute('aria-label')}": one bar is so big that the others can't be read. Use "show": "share" (ageing), another figure, or leave this chart out`);
   const hole=main.match(/.{0,30}(\{\w+(:\w+)?\}|undefined|\bNaN\b).{0,20}/);if(hole)o.push(`a text was not filled in: ${hole[0]}`);
   return o.slice(0,20)};
 
