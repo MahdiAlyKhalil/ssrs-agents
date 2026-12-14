@@ -115,6 +115,16 @@ def test_rich_charts_work_without_a_comparison(rdl):
     assert any("every bucket or no bucket" in e for e in errors(s, rdl))
 
 
+def test_scatter_can_follow_the_measure(rdl):
+    s = part_of_whole()
+    s["blocks"][2].update(x={"value": ["ly", "sales"], "label": ["All value", "All pieces"], "type": ["money", "number"]}, size=["sales", "ly"])
+    assert htmlreport.check(s, rdl)[0] == []
+    s["blocks"][2]["size"] = ["sales"]
+    assert any("one per measure" in e for e in errors(s, rdl))
+    s["blocks"][2]["size"] = ["sales", "nope"]
+    assert any("'nope' is not one of" in e for e in errors(s, rdl))
+
+
 def test_a_page_of_look_alike_charts_is_pointed_out(rdl):
     s = part_of_whole()
     s["blocks"] = [s["blocks"][0], s["blocks"][1], s["blocks"][-1]]

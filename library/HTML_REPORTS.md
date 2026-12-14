@@ -78,7 +78,7 @@ Complete example: `templates/HtmlReport_Example.page.json` (sales, year against 
 | Who is biggest? | `bridge` answers it better. `rank` only when the page has no `bridge`, `compare` or `ageing` |
 | How old is it? | `ageing`: 2 to 6 `buckets`, newest first; `sort`: "total" for the largest first; `show`: "share" makes every bar 100% and prints the oldest share (usually the better choice next to `bridge`). With more than one measure give each bucket a list, one column per measure: `"value": ["v_old", "q_old"]` |
 | How does it develop? | `trend`: `data` (e.g. "months"), `x` (date column), `lines` (1 to 4 of `value`, `label`; `role`: "before" for last year), `step`: "day" for daily |
-| Is big also good? Where is the problem? | `scatter`: `x`, `y` (`value`, `label`, `type`), `size`, `sizeLabel`. `x` = an amount or a change, `y` = a share. `goodWhen`: "down" in `y` colours the items above the overall share orange |
+| Is big also good? Where is the problem? | `scatter`: `x`, `y` (`value`, `label`, `type`), `size`, `sizeLabel`. `x` = an amount or a change, `y` = a share. `goodWhen`: "down" in `y` colours the items above the overall share orange. `value`, `label`, `type`, `size` and `sizeLabel` can be lists with one entry per measure, so the chart follows the switch: `"size": ["v_old", "q_old"]` |
 | The exact figures | `table` (always, once, last): `groups` of `columns` (`value` or `calc`, `label`; `bar`: true for a change or share column; `open`: false to start hidden) |
 
 `compare`, `ageing`, `rank` and `scatter` are half width: put two of them next to each other, or one gets stretched over the page. `bridge` and

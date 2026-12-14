@@ -207,7 +207,8 @@ const dim=id=>UI.focus!=null&&UI.focus!==id?' dim':'';
 const M=()=>MEAS[UI.measure], now=r=>r[M().now]||0, bef=r=>r[M().before]||0, upGood=m=>m.goodWhen!=='down';
 // an amount where less is better (old stock, overdue) is drawn in the warm accent, everywhere on the page
 const warm=()=>!M().before&&!upGood(M()), tone=()=>warm()?'var(--hot)':'var(--now)', tone2=()=>warm()?'var(--hot2)':'var(--now2)';
-const bucket=k=>Array.isArray(k.value)?k.value[UI.measure]:k.value, part=x=>pct(x,x>0&&x<.1?1:0);
+const own=v=>Array.isArray(v)?v[UI.measure]:v, bucket=k=>own(k.value),       // a list holds one entry per measure
+   part=x=>pct(x,x>0&&x<.1?1:0);
 const hideTip=()=>{$('tip').hidden=true};
 function tipAt(title,lines,x,y){
   const t=$('tip');t.replaceChildren(el('strong',{},title),...lines.map(([k,v])=>el('div',{},el('span',{},k),el('b',{},v))));t.hidden=false;
@@ -380,6 +381,7 @@ const BLOCKS={
       box.replaceChildren(s)}}},
 
   scatter(b){                         // two rates against each other, bubble = amount
+    const each=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,own(v)]));b={...each(b),x:each(b.x),y:each(b.y)};
     const box=el('div'),note=el('p',{class:'note'}),X=r=>calcRow(b.x.value,r),Y=r=>calcRow(b.y.value,r),Z=r=>calcRow(b.size,r),all=items(ROWS),fit=all.filter(r=>X(r)!=null&&Y(r)!=null&&Z(r)>0).sort((p,q)=>Z(q)-Z(p)),px=b.x.type==='percent',py=b.y.type==='percent',rs=fit.slice(0,100);
     const fx=v=>px?(v>0&&/\bchange\b/.test(b.x.value)?'+':'')+pct(v,0):axis(v),fy=v=>py?pct(v,0):axis(v),xl=tx(b.x.label),yl=tx(b.y.label),zl=tx(b.sizeLabel)||'amount',mean=py&&b.y.goodWhen==='down'?calc(b.y.value,ROWS):null;
     return{half:true,node:card(tx(b.title)||`${yl} against ${xl.toLowerCase()}`,`Each bubble is ${an(one())}. Height: ${yl.toLowerCase()}`+(b.size===b.x.value?'':`. Size: ${zl.toLowerCase()}`),mean==null?null:[['var(--hot)','Above overall',1],['var(--now)','Below',1]],box,note),draw(){

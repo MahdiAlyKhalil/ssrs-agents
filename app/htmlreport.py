@@ -195,6 +195,14 @@ def check(spec, rdl_path):
             if n not in ("change", "count"):
                 column(n, where, cols)
 
+    def per_measure(v, where):
+        """A setting is one value, or a list with one value per measure (it follows the reader's switch)."""
+        if not isinstance(v, list):
+            return [v]
+        if len(v) != len(measures):
+            err(f"{where}: a list of values needs one per measure ({len(measures)}).")
+        return v
+
     item = spec.get("item")
     if item is not None:
         if not isinstance(item, dict):
@@ -275,10 +283,7 @@ def check(spec, rdl_path):
                 err(f"{w}: give 2 to 6 buckets, newest first.")
             for x in bs:
                 keys(x, {"value", "label"}, w + ".buckets", ["value", "label"])
-                vs = x.get("value") if isinstance(x.get("value"), list) else [x.get("value")]
-                if isinstance(x.get("value"), list) and len(vs) != len(measures):
-                    err(f"{w}: a bucket with a list of values needs one per measure ({len(measures)}).")
-                for v in vs:
+                for v in per_measure(x.get("value"), w + ".buckets"):
                     column(v, w + ".buckets")
             if len({isinstance(x.get("value"), list) for x in bs}) > 1:
                 err(f"{w}: give either every bucket or no bucket a list of values.")
@@ -304,11 +309,19 @@ def check(spec, rdl_path):
                     err(f"{w}.{k} needs value, label and type.")
                     continue
                 keys(a, {"value", "label", "type"} | ({"goodWhen"} if k == "y" else set()), f"{w}.{k}", ["value", "label"])
-                calc(a.get("value"), f"{w}.{k}")
-                kind(a.setdefault("type", "number"), f"{w}.{k}", ("number", "money", "percent"))
-                text(a.get("label"), f"{w}.{k}.label", 60)
-            calc(b.get("size"), w + ".size")
-            text(b.get("sizeLabel"), w + ".sizeLabel", 30)
+                a.setdefault("type", "number")
+                for v in per_measure(a.get("value"), f"{w}.{k}.value"):
+                    calc(v, f"{w}.{k}")
+                for v in per_measure(a["type"], f"{w}.{k}.type"):
+                    kind(v, f"{w}.{k}", ("number", "money", "percent"))
+                for v in per_measure(a.get("label"), f"{w}.{k}.label"):
+                    text(v, f"{w}.{k}.label", 60)
+                if a.get("goodWhen") not in (None, "up", "down"):
+                    err(f"{w}.{k}: goodWhen is \"up\" or \"down\".")
+            for v in per_measure(b.get("size"), w + ".size"):
+                calc(v, w + ".size")
+            for v in per_measure(b.get("sizeLabel"), w + ".sizeLabel"):
+                text(v, w + ".sizeLabel", 30)
         if typ == "table":
             gs = dicts(b.get("groups"), w + ".groups")
             if not gs:
