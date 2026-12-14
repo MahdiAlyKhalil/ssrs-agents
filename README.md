@@ -135,6 +135,7 @@ copy settings.example.json settings.json   # then edit: servers, share path, com
 
 1. On the first visit from the server itself, `/setup` creates the admin account.
 2. Store the read-only SQL login password (it is DPAPI-encrypted under `data/`).
+3. Optional: `.\autostart.ps1 -Install` starts the platform in the background 30 seconds after this Windows account signs in (`-Remove` undoes it). The log is `data/server.log`. Signing out stops it; disconnecting a remote desktop session does not.
 
 ### Site settings
 
