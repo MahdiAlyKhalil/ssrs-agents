@@ -1,0 +1,32 @@
+{
+ "title": "Sales Year vs Year by Item Category",
+ "context": "{P_Company}   ·   {P_Location}   ·   up to {P_AsOfDate}",
+ "now": "FY{P_FiscalYear2:yy}", "before": "FY{P_FiscalYear1:yy} to date", "beforeText": "at this point last year",
+ "notes": "Last year means 1 April to the same day.",
+ "data": {"main": {"table": "tblYvsY", "columns": {
+   "code": {"from": "ICAT", "type": "text"}, "name": {"from": "ICAT_Description", "type": "text"},
+   "sales_ly": {"from": "FY1_Amount", "type": "money"}, "sales": {"from": "FY2_Amount", "type": "money"}, "sales_ltd": {"from": "LFL_FY1_Amount", "type": "money"},
+   "budget": {"from": "Budget_To_Date", "type": "money"},
+   "margin_ly": {"from": "FY1_Margin", "type": "money"}, "margin": {"from": "FY2_Margin", "type": "money"}, "margin_ltd": {"from": "LFL_FY1_Margin", "type": "money"},
+   "units_ly": "FY1_Qty", "units": "FY2_Qty", "units_ltd": "LFL_FY1_Qty"}}},
+ "item": {"id": "code", "name": "name", "one": "category", "many": "categories"},
+ "measures": [
+  {"label": "Sales", "verb": "are", "now": "sales", "before": "sales_ltd", "whole": "sales_ly", "wholeText": "full-year FY{P_FiscalYear1:yy}"},
+  {"label": "Margin", "now": "margin", "before": "margin_ltd", "whole": "margin_ly", "wholeText": "full-year FY{P_FiscalYear1:yy}"},
+  {"label": "Units sold", "verb": "are", "now": "units", "before": "units_ltd", "whole": "units_ly", "wholeText": "full-year FY{P_FiscalYear1:yy}"}],
+ "tiles": [
+  {"label": "Gross margin", "value": "margin", "before": "margin_ltd", "type": "money"},
+  {"label": "Margin rate", "value": "margin/sales", "before": "margin_ltd/sales_ltd", "type": "percent"},
+  {"label": "Units sold", "value": "units", "before": "units_ltd"},
+  {"label": "Average sale per unit", "value": "sales/units", "before": "sales_ltd/units_ltd", "type": "money"},
+  {"label": "Budget achieved", "value": "sales/budget", "type": "percent", "only": "budget", "target": 1, "none": "No budget entered for this selection"}],
+ "blocks": [
+  {"type": "bridge"},
+  {"type": "compare"},
+  {"type": "scatter", "title": "Margin rate against growth", "x": {"value": "change(sales, sales_ltd)", "label": "Sales change against last year", "type": "percent"}, "y": {"value": "margin/sales", "label": "Margin rate", "type": "percent"}, "size": "sales", "sizeLabel": "sales"},
+  {"type": "table", "groups": [
+    {"label": "Sales", "columns": [{"value": "sales", "label": "FY{P_FiscalYear2:yy}"}, {"value": "sales_ltd", "label": "FY{P_FiscalYear1:yy} to date"}, {"calc": "sales-sales_ltd", "label": "Difference"}, {"calc": "change(sales, sales_ltd)", "label": "Change", "type": "percent", "bar": true}]},
+    {"label": "Budget", "columns": [{"value": "budget", "label": "To date"}, {"calc": "sales/budget", "label": "Achieved", "type": "percent", "only": "budget"}]},
+    {"label": "Margin", "columns": [{"value": "margin", "label": "FY{P_FiscalYear2:yy}"}, {"value": "margin_ltd", "label": "FY{P_FiscalYear1:yy} to date"}, {"calc": "margin/sales", "label": "Rate", "type": "percent"}]},
+    {"label": "Units", "open": false, "columns": [{"value": "units", "label": "FY{P_FiscalYear2:yy}"}, {"value": "units_ltd", "label": "FY{P_FiscalYear1:yy} to date"}]}]}]
+}

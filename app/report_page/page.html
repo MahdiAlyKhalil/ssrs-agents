@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>%%TITLE%%</title>
+<link rel="icon" href="data:,">
+<style>
+%%CSS%%</style>
+</head>
+<body>
+<div class="top">
+  <div class="bar wrap">
+    <h1>%%TITLE%%</h1>
+    <div class="acts">
+      <a id="aClassic" href="#" target="_blank">Classic view</a><a id="aXls" href="#">Excel</a><a id="aPdf" href="#">PDF</a>
+      <button id="bPrint">Print</button><button id="bTheme" aria-label="Switch between light and dark">Dark</button>
+    </div>
+  </div>
+  <div class="filters wrap" id="filters"></div>
+  <div class="progress" id="progress"></div>
+</div>
+<div class="wrap">
+  <div class="msg" id="msg" role="status">Loading the filters&hellip;</div>
+  <main id="main" hidden>
+    <section class="hero">
+      <div class="herotop"><span class="ctx" id="ctx"></span><button class="chip" id="chip" hidden></button>
+        <div class="seg" id="seg" role="group" aria-label="Measure"></div></div>
+      <div class="say"><h2 id="say"></h2><div class="big"><b id="big"></b><span id="bigsub"></span></div></div>
+      <div class="track" id="track"></div>
+    </section>
+    <section class="tiles" id="tiles"></section>
+    <div id="blocks"></div>
+    <p class="note" id="notes"></p>
+    <footer><span id="fL"></span><span id="fR"></span></footer>
+  </main>
+</div>
+<div id="tip" hidden></div>
+<script>
+if(!window.fetch||!window.Promise){document.getElementById('msg').innerHTML='This report needs a current browser. Please open the same link in Microsoft Edge or Chrome (not in Internet Explorer mode).';}
+</script>
+<script type="application/json" id="config">%%CONFIG%%</script>
+<script type="module">
+%%JS%%</script>
+</body>
+</html>

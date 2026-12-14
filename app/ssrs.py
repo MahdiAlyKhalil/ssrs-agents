@@ -33,6 +33,11 @@ def portal_link(server, path, folder=False):
     return f"{_srv(server)['base']}/Reports/Pages/{page}?ItemPath={quote(path, safe='')}"
 
 
+def page_link(server, path):
+    """Direct address of an HTML report page (the portal would wrap it in an old frame)."""
+    return f"{_srv(server)['base']}/ReportServer?{quote(path, safe='')}"
+
+
 def _call(server, op, inner):
     env = (f'<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" '
            f'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><soap:Body><{op} xmlns="{NS}">{inner}</{op}>'
@@ -173,6 +178,20 @@ def set_shared_datasources(server, path, mapping):
 def set_definition(server, path, definition: bytes):
     inner = f"<ItemPath>{escape(path)}</ItemPath><Definition>{base64.b64encode(definition).decode()}</Definition>"
     return _warnings(_call(server, "SetItemDefinition", inner))
+
+
+_HTML = "<Properties><Property><Name>MimeType</Name><Value>text/html</Value></Property></Properties>"
+
+
+def put_page(server, path, page: bytes, create):
+    """An HTML report page (a catalog resource). create=True never overwrites; create=False replaces the content."""
+    body = f"<Definition>{base64.b64encode(page).decode()}</Definition>{_HTML}"      # the type must be sent every time
+    if create:
+        folder, name = path.rsplit("/", 1)
+        _call(server, "CreateCatalogItem", f"<ItemType>Resource</ItemType><Name>{escape(name)}</Name>"
+                                           f"<Parent>{escape(folder)}</Parent><Overwrite>false</Overwrite>{body}")
+    else:
+        _call(server, "SetItemDefinition", f"<ItemPath>{escape(path)}</ItemPath>{body}")
 
 
 def move(server, path, target):

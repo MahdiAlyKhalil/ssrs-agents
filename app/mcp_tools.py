@@ -121,6 +121,21 @@ TOOLS = [
          "page": {"type": "integer", "default": 1},
          "file": {"type": "string", "description": "optional fixed workspace .rdl to upload into the TEST copy first"}},
          "required": ["publication_id", "params"]}},
+    {"name": "validate_page",
+     "description": "HTML reports only: check a page settings file (<Title>.page.json) against its RDL. Finds unknown settings, "
+                    "fields the report doesn't export, wrong parameter names, missing totals. See library/HTML_REPORTS.md. "
+                    "Errors block publishing.",
+     "inputSchema": {"type": "object", "properties": {
+         "page": {"type": "string", "description": "workspace .page.json"}, "file": {"type": "string", "description": "the report's .rdl"}},
+         "required": ["page", "file"]}},
+    {"name": "preview_page",
+     "description": "HTML reports only: open the TEST page in a real browser with live data. Returns problems and warnings (script "
+                    "errors, totals that don't match, cut-off or overlapping texts) and two screenshots, desktop and phone: "
+                    "Read both to look at them. Optional `page` and `file`: fixed workspace files to load into the test copy first.",
+     "inputSchema": {"type": "object", "properties": {
+         "publication_id": {"type": "integer"}, "params": {"type": "object"},
+         "page": {"type": "string", "description": "optional fixed .page.json"},
+         "file": {"type": "string", "description": "optional fixed .rdl"}}, "required": ["publication_id", "params"]}},
     {"name": "validate_rdl",
      "description": "Static validation of an RDL file: XML well-formedness, dataset/datasource references, "
                     "QueryParameter <-> @param mapping, Parameters!/Fields!/ReportItems! references, duplicate names. "
@@ -329,6 +344,19 @@ def call(name, a):
             out["updated_test_copy"] = publish.update_test(pid, _allowed(_norm(a["file"])))
         out.update(publish.preview(pid, a.get("params") or {}, page))
         return out
+    if name == "validate_page":
+        from app import htmlreport
+        issues, cfg = htmlreport.check(htmlreport.load(_allowed(_norm(a["page"]))), _allowed(_norm(a["file"])))
+        return {"ok": cfg is not None, "issues": issues}
+    if name == "preview_page":
+        from app import publish
+        pid, out = int(a["publication_id"]), {}
+        if a.get("file") or a.get("page"):
+            out["updated_test_copy"] = publish.update_test(pid, a.get("file") and _allowed(_norm(a["file"])),
+                                                           page=a.get("page") and _allowed(_norm(a["page"])))
+        res = publish.check_page(pid, a.get("params") or {})
+        return {**out, **{k: res[k] for k in ("ok", "problems", "warnings", "rows", "checked", "seconds", "shots")},
+                "next": "Read both screenshots and look at them as the reader would."}
     if name == "validate_rdl":
         p = _allowed(_norm(a["path"]))
         res = {"issues": rdl.lint(p)}

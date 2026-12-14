@@ -8,12 +8,15 @@
 Numbers come from numbering.py and are never reused.
 Every server's test folder is /AI_Test (settings). A report is tested on the server it belongs to.
 Share side (Reports_AI_Backup): the previous live version of a replaced report is kept in Replaced/, a new report's
-source in New/ and in its project folder; a fix's working copy (in Working/) replaces the share file at go-live."""
+source in New/ and in its project folder; a fix's working copy (in Working/) replaces the share file at go-live.
+HTML reports (optional, `page`): the same report plus one page item beside it, named "<report>.html" (htmlreport.py).
+The page always follows its report: tested, replaced, moved and removed with it. Classic reports never touch that code."""
+import json
 import os
 import time
 from pathlib import Path
 
-from . import db, numbering, rdl, reports, site, ssrs, sqldata
+from . import db, htmlreport, numbering, pagecheck, rdl, reports, site, ssrs, sqldata
 from .config import AI_REPLACED, AI_WORKING, PUBLISH_SERVER, REPORT_SERVERS, WORKSPACE
 
 
@@ -41,7 +44,78 @@ def get(pid):
 
 def link(p):
     path = p["final_path"] if p["status"] == "live" else p["test_path"]
+    if path and p.get("page_file"):
+        return ssrs.page_link(p["server"], path + PAGE)
     return ssrs.portal_link(p["server"], path) if path else None
+
+
+# ---------- HTML pages ----------
+PAGE = ".html"
+
+
+def _page_file(page, rdl_file):
+    """Validated page settings file. Raises with every mistake, before anything is sent to the server."""
+    p = Path(os.path.realpath(str(page).replace("/", os.sep)))
+    if not any(reports._inside(p, root) for root in (WORKSPACE, AI_WORKING)) or not p.name.lower().endswith(".page.json"):
+        raise PublishError(f"page must be a .page.json file in the workspace (got {page}).")
+    _build(p, rdl_file, "/")
+    return p
+
+
+def _build(page_file, rdl_file, report_path):
+    try:
+        return htmlreport.build(page_file, rdl_file, report_path)
+    except htmlreport.PageError as e:
+        raise PublishError(str(e))
+
+
+def _put_page(server, report_path, page):
+    """Create or replace the page beside a report. Never overwrites anything that isn't an HTML report page of ours."""
+    path, kind = report_path + PAGE, ssrs.item_type(server, report_path + PAGE)
+    if kind not in ("Unknown", "Resource") or (kind == "Resource" and not htmlreport.spec_of(ssrs.get_definition(server, path))):
+        raise PublishError(f"'{path}' already exists and is not an HTML report page; refusing to overwrite.")
+    try:
+        ssrs.put_page(server, path, page, create=kind == "Unknown")
+    except ssrs.RSError as e:
+        raise PublishError(f"The HTML page could not be saved on {_cfg(server)['label']}: {e}. The server may not accept "
+                           "HTML files; the classic report is not affected.")
+
+
+def _live_page_settings(server, live, rdl_file):
+    """A live report that already has an HTML page: its settings, saved next to the fixed file, so the page follows."""
+    if ssrs.item_type(server, live + PAGE) != "Resource":
+        return None
+    spec = htmlreport.spec_of(ssrs.get_definition(server, live + PAGE))
+    if not spec:
+        return None
+    f = Path(rdl_file).with_suffix(".page.json")
+    if not f.exists():
+        f.write_text(json.dumps(spec, indent=1, ensure_ascii=False), encoding="utf-8")
+    return f
+
+
+def check_page(pid, params=None, shots=True):
+    """Open the test page in a real browser; stores and returns pagecheck's result."""
+    p = get(pid)
+    if not p or not p.get("page_file") or not p["test_path"] or not _in_test(p["server"], p["test_path"]):
+        raise PublishError("Page checks only work on an HTML report in the test folder.")
+    out_dir = Path(WORKSPACE) / "previews"
+    out_dir.mkdir(exist_ok=True)
+    start = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 60))
+    res = pagecheck.run(ssrs.page_link(p["server"], p["test_path"] + PAGE), params or {},
+                        str(out_dir / f"pub{pid} page") if shots else None)
+    old = json.loads(p.get("page_check") or "{}").get("runs", [])
+    res["runs"] = [*old, [start, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() + 60))]][-40:]
+    db.x("update publications set page_check=? where id=?", (json.dumps(res), pid))
+    return res
+
+
+def page_text(res):
+    shots = "".join(f"\n  - {s}" for s in res["shots"])
+    return (f"{'✅' if res['ok'] else '❌'} HTML page opened in a browser: {res['rows']} rows, {res['seconds']}s"
+            + (f", {len(res['checked'])} totals match the report" if res["ok"] and res["checked"] else "")
+            + "".join(f"\n❌ {x}" for x in res["problems"]) + "".join(f"\n⚠ {x}" for x in res["warnings"])
+            + (f"\nScreenshots:{shots}" if shots else ""))
 
 
 # ---------- readiness ----------
@@ -146,7 +220,7 @@ def pick_server(server=None, replaces=None, final_folder=None):
                        f"\"server\": one of {', '.join(hits)}.")
 
 
-def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=None, server=None):
+def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=None, server=None, page=None):
     server = pick_server(server, replaces, final_folder)
     cfg = _cfg(server)
     tf = cfg["test_folder"]
@@ -161,6 +235,7 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
         name = replaces.rsplit("/", 1)[-1]
         title = numbering.split_name(name)[1]
         final_folder = replaces.rsplit("/", 1)[0]
+        page = page or _live_page_settings(server, replaces, p)
     else:
         chk = numbering.check_title(title or "")
         if not chk["ok"]:
@@ -175,12 +250,13 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
             if not sug["ok"]:
                 raise PublishError(sug["error"])
             number = sug["number"]
+    page = _page_file(page, p) if page else None
     mapping, ds_problems = _map_datasources(server, summary)
     copy = reports.open_copy_for(p)
-    pid = db.x("""insert into publications(server,file,title,number,final_folder,replaces,status,agent_id,created,copy_id,conv_id)
-                  values(?,?,?,?,?,?,'publishing',?,?,?,?)""",
+    pid = db.x("""insert into publications(server,file,title,number,final_folder,replaces,status,agent_id,created,copy_id,conv_id,page_file)
+                  values(?,?,?,?,?,?,'publishing',?,?,?,?,?)""",
                (server, str(p), title, number, final_folder, replaces, agent_id, db.now(), copy and copy["id"],
-                db.CONV.get()))
+                db.CONV.get(), page and str(page)))
     if replaces:
         test_name = f"{name} (TEST {pid})"
     elif number:
@@ -195,6 +271,14 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
         warns = ssrs.create_report(server, tf, test_name, p.read_bytes())
         if mapping:
             ssrs.set_shared_datasources(server, test_path, mapping)
+        if page:
+            try:
+                if ssrs.item_type(server, test_path + PAGE) != "Unknown":
+                    raise PublishError(f"'{test_path}{PAGE}' already exists; refusing to overwrite.")
+                _put_page(server, test_path, _build(page, p, test_path))
+            except (ssrs.RSError, PublishError):
+                ssrs.delete(server, test_path)            # the report created a moment ago: leave nothing half done
+                raise
     except (ssrs.RSError, PublishError) as e:
         db.x("update publications set status='failed', warnings=? where id=?", (str(e), pid))
         if "permission" in str(e).lower() or "rsAccessDenied" in str(e) or "HTTP 401" in str(e):
@@ -225,14 +309,12 @@ def smoke(pid, test_params=None):
     if not p or not p["test_path"] or not _in_test(p["server"], p["test_path"]):
         raise PublishError("Automatic test runs only work on a report in the test folder.")
     if test_params is None and p.get("test_params"):
-        import json
         test_params = json.loads(p["test_params"])
     results = []
     for params in _norm_params(test_params):
         t0 = time.time()
         ok, detail = ssrs.render(p["server"], p["test_path"], params)
         results.append({"params": params, "ok": ok, "detail": detail, "secs": round(time.time() - t0, 1)})
-    import json
     db.x("update publications set smoke=?, test_params=? where id=?",
          (json.dumps(results), json.dumps(test_params) if test_params else p.get("test_params"), pid))
     return results
@@ -264,7 +346,7 @@ def preview(pid, params, page=1):
             "next": "Read the png to look at it. If the page is blank or past the end, the report has fewer pages."}
 
 
-def update_test(pid, file, test_params=None):
+def update_test(pid, file, test_params=None, page=None):
     """Replace the TEST copy of a publication with a fixed workspace file (test folder only; never a live report)."""
     p = get(pid)
     if not p or p["status"] not in ("testing", "failed") or not p["test_path"]:
@@ -273,13 +355,18 @@ def update_test(pid, file, test_params=None):
         raise PublishError("Refused: only reports inside the test folder can be updated this way.")
     if ssrs.item_type(p["server"], p["test_path"]) != "Report":
         raise PublishError(f"The test copy {p['test_path']} no longer exists; publish again instead.")
-    f, summary = _validate_file(file, new_report=not p["replaces"])
+    f, summary = _validate_file(file or p["file"], new_report=not p["replaces"])
+    page = page or p.get("page_file")
+    page = _page_file(page, f) if page else None
     mapping, problems = _map_datasources(p["server"], summary)
     warns = ssrs.set_definition(p["server"], p["test_path"], f.read_bytes())
     if mapping:
         ssrs.set_shared_datasources(p["server"], p["test_path"], mapping)
     notes = [w for w in warns if "rsDataSourceReferenceNotPublished" not in w] + problems
-    db.x("update publications set status='testing', file=?, warnings=? where id=?", (str(f), "\n".join(notes), pid))
+    if page:
+        _put_page(p["server"], p["test_path"], _build(page, f, p["test_path"]))
+    db.x("update publications set status='testing', file=?, page_file=?, warnings=? where id=?",
+         (str(f), page and str(page), "\n".join(notes), pid))
     return {"publication_id": pid, "test_path": p["test_path"], "test_link": link(get(pid)), "warnings": notes}
 
 
@@ -301,10 +388,20 @@ def go_live(pid, final_folder=None, by=None):
                 reports.check_promotable(copy)        # refuse BEFORE touching the server if the share file can't follow
             except reports.ReportError as e:
                 raise PublishError(f"Nothing changed: the share file can't be updated afterwards ({e}).")
+        page = _build(pub["page_file"], pub["file"], live) if pub.get("page_file") else None
+        old_page = ssrs.get_definition(server, live + PAGE) if page and ssrs.item_type(server, live + PAGE) == "Resource" else None
         backup = reports.stamped(AI_REPLACED, live.rsplit("/", 1)[-1], f"live on {cfg['label']} server, replaced")
         backup.write_bytes(ssrs.get_definition(server, live))                 # 1. backup live definition
         ssrs.set_definition(server, live, ssrs.get_definition(server, pub["test_path"]))   # 2. replace
-        ssrs.delete(server, pub["test_path"])                                 # 3. remove test copy
+        if page:
+            try:
+                if old_page:
+                    backup.with_suffix(PAGE).write_bytes(old_page)
+                _put_page(server, live, page)
+            except (ssrs.RSError, PublishError, OSError) as e:
+                ssrs.set_definition(server, live, backup.read_bytes())        # both or neither
+                raise PublishError(f"Nothing changed: the live report was put back because its HTML page failed. {e}")
+        _delete_test(pub)                                                     # 3. remove test copy
         db.x("""update publications set status='live', final_path=?, moved=?, moved_by=?, live_backup=? where id=?""",
              (live, db.now(), by, str(backup), pid))
         msg = (f"Live report {live} replaced on {cfg['label']} (subscriptions/permissions kept). Previous version kept "
@@ -335,14 +432,35 @@ def go_live(pid, final_folder=None, by=None):
     target = f"{folder}/{name}"
     if ssrs.item_type(server, target) != "Unknown":
         raise PublishError(f"'{target}' already exists; refusing to overwrite.")
-    ssrs.move(server, pub["test_path"], target)
+    if pub.get("page_file"):
+        if ssrs.item_type(server, target + PAGE) != "Unknown":
+            raise PublishError(f"'{target}{PAGE}' already exists; refusing to overwrite.")
+        _put_page(server, target, _build(pub["page_file"], pub["file"], target))
+    try:
+        ssrs.move(server, pub["test_path"], target)
+    except ssrs.RSError:
+        if pub.get("page_file"):
+            ssrs.delete(server, target + PAGE)            # the page created a moment ago
+        raise
+    _delete_test(pub, report=False)
     db.x("""update publications set status='live', number=?, name=?, final_folder=?, final_path=?, moved=?, moved_by=?
             where id=?""", (number, name, folder, target, db.now(), by, pid))
     try:
-        kept = reports.keep_new(pub["file"], name, folder)
+        kept = reports.keep_new(pub["file"], name, folder, pub.get("page_file"))
     except OSError as e:
         kept = [f"⚠ The source file could not be copied to the share: {e}"]
-    return f"Moved to {target}. Link: {ssrs.portal_link(server, target)} " + " ".join(kept)
+    return f"Moved to {target}. Link: {link(get(pid))} " + " ".join(kept)
+
+
+def _delete_test(pub, report=True):
+    """Remove a test report and/or its page. Only ever inside the test folder."""
+    path = pub["test_path"]
+    if not _in_test(pub["server"], path):
+        raise PublishError("Refusing: item is not inside the test folder.")
+    if report and ssrs.item_type(pub["server"], path) == "Report":
+        ssrs.delete(pub["server"], path)
+    if pub.get("page_file") and ssrs.item_type(pub["server"], path + PAGE) == "Resource":
+        ssrs.delete(pub["server"], path + PAGE)
 
 
 def _number_fits(number, folder):
@@ -356,13 +474,20 @@ def remove_test(pid, by=None):
         raise PublishError("Only a publication still in test can be removed.")
     if not _in_test(pub["server"], pub["test_path"]):
         raise PublishError("Refusing: item is not inside the test folder.")
-    if ssrs.item_type(pub["server"], pub["test_path"]) == "Report":
-        ssrs.delete(pub["server"], pub["test_path"])
+    _delete_test(pub)
     db.x("update publications set status='removed', moved=?, moved_by=? where id=?", (db.now(), by, pid))
     return f"Test copy {pub['test_path']} removed. Its number (if any) stays retired."
 
 
 # ---------- 3. watch test runs ----------
+def _own_check(p, run):
+    """An HTML page reads its data as XML; only the runs made during our own browser checks are ours, not a person's."""
+    if not p.get("page_check") or (run[6] or "").upper() != "XML":
+        return False
+    at = run[2].isoformat(sep=" ", timespec="seconds")
+    return any(a <= at <= b for a, b in json.loads(p["page_check"]).get("runs", []))
+
+
 def watch():
     pubs = db.q("select * from publications where status='testing' and test_path is not null")
     by_server = {}
@@ -387,7 +512,7 @@ def watch():
             # skip the platform's own automatic test runs (CSV by this account); humans view in RPL/HTML
             me = (os.environ.get("USERDOMAIN", "") + "\\" + os.environ.get("USERNAME", "")).lower()
             mine = [r for r in runs if r[0].lower() == p["test_path"].lower()
-                    and not ((r[6] or "").upper() == "CSV" and (r[1] or "").lower() == me)]
+                    and not ((r[1] or "").lower() == me and ((r[6] or "").upper() == "CSV" or _own_check(p, r)))]
             last = p["last_run"] or ""
             new = [r for r in mine if r[2].isoformat(sep=" ", timespec="seconds") > last]
             users = sorted({r[1] for r in mine if r[1]})
@@ -414,4 +539,5 @@ def summary_for_agent(pid):
     if not p:
         return {"error": "unknown publication"}
     return {k: p[k] for k in ("id", "status", "title", "number", "name", "test_path", "final_folder", "final_path",
-                              "replaces", "runs", "errors", "users", "last_run", "warnings")} | {"link": link(p)}
+                              "replaces", "runs", "errors", "users", "last_run", "warnings")} | {
+        "link": link(p), "type": "HTML report" if p.get("page_file") else "Classic SSRS", "page_file": p.get("page_file")}

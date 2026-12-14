@@ -154,7 +154,7 @@ def project_dir(final_folder):
     return inner if inner.is_dir() else d
 
 
-def keep_new(file, name, final_folder):
+def keep_new(file, name, final_folder, page_file=None):
     """After a NEW report went live: keep its source in Reports_AI_Backup/New and put it in its project folder on
     the share (never overwriting). Returns plain-English notes."""
     src = Path(file)
@@ -167,6 +167,8 @@ def keep_new(file, name, final_folder):
         kept = stamped(AI_NEW, name, "kept", src.suffix)
     shutil.copy2(src, kept)
     notes.append(f"Source kept in {kept}.")
+    if page_file and Path(page_file).is_file():       # HTML report: its page settings stay next to the source
+        shutil.copy2(page_file, kept.with_suffix(".page.json"))
     proj = project_dir(final_folder)
     if not proj:
         notes.append(f"No project folder on the share matches {final_folder}; copy it there by hand if it needs one.")

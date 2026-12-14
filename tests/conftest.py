@@ -19,7 +19,7 @@ os.environ["SSRS_ROOT"] = str(RUNTIME / "share")           # the report share (R
 (RUNTIME / "share").mkdir()
 sys.path.insert(0, str(ROOT))
 
-from app import config, db, index, publish, sqldata, ssrs, usage  # noqa: E402
+from app import config, db, index, pagecheck, publish, sqldata, ssrs, usage  # noqa: E402
 
 TEMPLATE = ROOT / "library" / "templates" / "AllCompanies_Skeleton.rdl"
 CHARTS = ROOT / "library" / "charts"
@@ -41,6 +41,7 @@ def no_network(monkeypatch):
     monkeypatch.setattr(sqldata.pyodbc, "connect", _blocked)
     monkeypatch.setattr(ssrs, "_call", _blocked)
     monkeypatch.setattr(ssrs, "render", _blocked)
+    monkeypatch.setattr(pagecheck, "run", _blocked)        # never start a browser
 
 
 @pytest.fixture(autouse=True)
@@ -111,6 +112,14 @@ class FakeSSRS:
         self.calls.append(("get_definition", path))
         return self.defs[path]
 
+    def put_page(self, server, path, page, create):
+        assert create == (path not in self.items), "create never overwrites, update never creates"
+        self.calls.append(("put_page", path))
+        self.items[path], self.defs[path] = "Resource", page
+
+    def page_link(self, server, path):
+        return f"https://reports.invalid/page{path}"
+
     def move(self, server, path, target):
         self.calls.append(("move", path, target))
         self.items[target] = self.items.pop(path)
@@ -132,6 +141,6 @@ class FakeSSRS:
 def fake_ssrs(monkeypatch):
     fake = FakeSSRS(config.REPORT_SERVERS[config.PUBLISH_SERVER]["test_folder"])
     for name in ("item_type", "list_children", "create_report", "set_shared_datasources", "set_definition",
-                 "get_definition", "move", "delete", "portal_link", "render"):
+                 "get_definition", "move", "delete", "portal_link", "render", "put_page", "page_link"):
         monkeypatch.setattr(ssrs, name, getattr(fake, name))
     return fake

@@ -260,15 +260,19 @@ async def _batch_check(t):
     spawn(dispatch(mgr, report, t["depth"] + 1, conv=t["conv_id"]))
 
 
+_LOOK = ("HTML report: before you give the human the link, have the designer LOOK at both screenshots (desktop and phone) "
+         "and fix any ⚠ above or anything unclear, empty or crowded; then publish once more with this publication_id.\n")
+
+
 async def _publish(agent, d):
     from . import publish
     upd = d.get("publication_id")
     try:
         if upd:   # replace the TEST copy of an existing publication with a fixed file
-            r = await asyncio.to_thread(publish.update_test, int(upd), d.get("file", ""))
+            r = await asyncio.to_thread(publish.update_test, int(upd), d.get("file", ""), None, d.get("page"))
         else:
             r = await asyncio.to_thread(publish.publish_test, d.get("file", ""), d.get("title"), d.get("final_folder"),
-                                        d.get("replaces"), agent["id"], d.get("server"))
+                                        d.get("replaces"), agent["id"], d.get("server"), d.get("page"))
     except Exception as e:
         db.note(agent["id"], f"❌ Publish to test folder refused/failed: {e}")
         return
@@ -278,17 +282,27 @@ async def _publish(agent, d):
         results = await asyncio.to_thread(publish.smoke, pid, d.get("test_params"))
     except Exception as e:
         results = [{"params": {}, "ok": False, "detail": f"test run could not start: {e}", "secs": 0}]
+    tested, good = publish.smoke_text(results), all(x["ok"] for x in results)
+    html = bool((publish.get(pid) or {}).get("page_file"))
+    if html and good:       # HTML report: also open the page in a real browser
+        try:
+            page = await asyncio.to_thread(publish.check_page, pid, results[0]["params"])
+            tested, good = f"{tested}\n{publish.page_text(page)}", page["ok"]
+        except Exception as e:
+            tested, good = f"{tested}\n❌ The page check could not start: {e}", False
     w = ("\n⚠ " + "\n⚠ ".join(r["warnings"])) if r["warnings"] else ""
-    if not all(x["ok"] for x in results):
+    page_key = '"page": "...page.json", ' if html else ""
+    if not good:
         db.note(agent["id"], f"🔧 Publication #{pid}: the automatic test run on the report server FAILED, so the "
-                             f"human has NOT been given the link yet.\n{publish.smoke_text(results)}\n"
+                             f"human has NOT been given the link yet.\n{tested}\n"
                              f"Have the team fix the workspace file, then send a publish block with "
-                             f'{{"publication_id": {pid}, "file": "...", "test_params": [...]}} to replace the test copy '
+                             f'{{"publication_id": {pid}, "file": "...", {page_key}"test_params": [...]}} to replace the test copy '
                              f"(it is re-tested automatically). If a parameter value was missing, pass test_params.{w}")
         return
     db.note(agent["id"], f"🚀 Publication #{pid} {'was updated' if upd else 'is on the test server'}: {r['test_path']}\n"
                          f"Test link: {r['test_link']}\n"
-                         f"Automatic test run passed:\n{publish.smoke_text(results)}\n"
+                         f"Automatic test run passed:\n{tested}\n"
+                         + (_LOOK if html else "")
                          + (f"Number reserved: {r['number']} → final name {r['final_name']} in {r['final_folder']}\n"
                             if r.get("number") else "")
                          + (f"Next: {r['next']}" if r.get("next") else "Next: the human re-tests the same link.") + w

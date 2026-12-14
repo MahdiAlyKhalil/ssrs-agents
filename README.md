@@ -63,6 +63,7 @@ Admins can add more agents from the UI.
   - a validated RDL;
   - report numbers that are never reused;
   - go-live only through a human `report_live` approval, which moves the report or backs up and replaces the live one.
+- **Two report types.** *Classic SSRS* is the default. *HTML Report* is optional: the same report plus an interactive page (filters, headline, key figures, charts, table) hosted on the report server beside it and reading live data with each reader's own permissions. Agents never write HTML: they fill in a small settings file (`library/HTML_REPORTS.md`) for one fixed, dependency-free page engine, and the platform opens every test page in a headless browser to catch script errors, wrong totals and cut-off texts. The report server must accept HTML files; the platform deletes the test copy and says so if it doesn't.
 - **Automatic smoke render.** Every test publish is actually rendered on the report server with realistic parameter sets. The human only gets the link if every run passes. This catches runtime-only errors that static checks can't, such as `decimal(38,20)` sums overflowing .NET decimal.
 - **No secrets in code.**
   - The SQL password is DPAPI-encrypted for one Windows account.
@@ -188,6 +189,7 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `app/seed.py` | Default agents and their instructions |
 | `app/site.py` | Site settings and `{@KEY}` tokens |
 | `library/` | Design standard, recipes, report template, SQL snippets |
+| `app/htmlreport.py`, `app/report_page/`, `app/pagecheck.py` | HTML reports: settings check and page builder, the page engine, the headless-browser check |
 | `tests/` | pytest suite for the safety-critical rules (guard, SQL filter, validator, numbering, publishing, decision-making); SQL Server, SSRS and the network are mocked |
 
 ## Roles

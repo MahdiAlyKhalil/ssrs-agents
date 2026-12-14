@@ -39,7 +39,7 @@
           ('📊', 'New report', 'Build one from scratch', 'We need a new report that shows: \nFor which companies: '),
           ('🔎', 'Find a report', 'Does it already exist?', 'Do we already have a report that shows: '),
           ('💬', 'Ask about the data', 'Get an answer, not a report', 'Question about our data: ')] %}
-        <button type="button" {{ 'id="fixstart"'|safe if loop.first }} data-text="{{ text }}"><span>{{ icon }}</span><b>{{ label }}</b><i>{{ hint }}</i></button>{% endfor %}
+        <button type="button" {{ 'id="fixstart"'|safe if loop.first }}{{ 'id="newstart"'|safe if loop.index==2 }} data-text="{{ text }}"><span>{{ icon }}</span><b>{{ label }}</b><i>{{ hint }}</i></button>{% endfor %}
       </div>
       <form class="fixform" id="fixform" hidden>
         <button type="button" class="btn ghost" id="fixback" aria-label="Back">←</button><b>What is wrong with the report?</b>
@@ -52,6 +52,15 @@
         <div class="w xlhint">📗 <span><b>Have it in Excel?</b> Attach the export with the right figures typed in a column beside the wrong ones. Then only the report number is needed.</span>
           <button type="button" class="btn ghost" id="fixattach">Attach</button></div>
         <button class="w" id="fixsend">Send to {{ agent.name }}</button>
+      </form>
+      <form class="fixform" id="newform" hidden>
+        <button type="button" class="btn ghost" id="newback" aria-label="Back">←</button><b>What should the new report show?</b>
+        <label class="w">The report shows <input type="text" name="shows" maxlength="400" placeholder="e.g. stock ageing by brand, for each location"></label>
+        <label class="w">For which companies <input type="text" name="companies" maxlength="200" placeholder="leave empty for all companies"></label>
+        <fieldset class="w kinds"><legend>Report type</legend>
+          <label><input type="radio" name="kind" value="Classic SSRS" checked><span><b>Classic SSRS</b><i>Tables, made for printing, Excel and email subscriptions</i></span></label>
+          <label><input type="radio" name="kind" value="HTML Report"><span><b>HTML Report</b><i>Interactive page with charts, key figures and live filters. Excel and PDF still included</i></span></label></fieldset>
+        <button class="w">Send to {{ agent.name }}</button>
       </form>{% endif %}
       {{ agent.name }} starts fresh in a new chat and doesn't remember your other ones.</div></div>{% endif %}
     {% set post_url = '/chat/' ~ cid ~ '/send' if conv else '/chat/send' %}
@@ -80,7 +89,7 @@
             document.addEventListener('keydown',e=>{ if(e.key==='Escape') menu.open=false }) }
   // starter buttons fill the message box and put the cursor where the details go
   const txt=$('msgtext');
-  document.querySelectorAll('.starts button:not(#fixstart)').forEach(b=>b.addEventListener('click',()=>{ txt.value=b.dataset.text; txt.focus();
+  document.querySelectorAll('.starts button:not(#fixstart):not(#newstart)').forEach(b=>b.addEventListener('click',()=>{ txt.value=b.dataset.text; txt.focus();
     const nl=txt.value.indexOf('\n'), at=nl<0?txt.value.length:nl; txt.setSelectionRange(at,at); txt.dispatchEvent(new Event('input')) }));
   // "Fix a report": a short form that writes the message
   const ff=$('fixform'), starts=document.querySelector('.starts');
@@ -92,6 +101,16 @@
       txt.value=['Fix this report: '+(v('report')||'see the attached file'),
         ...[['Filters used','filters'],['Example','example'],['The report shows','shows'],['It should show','should'],['The right figure comes from','source']]
           .filter(([,n])=>v(n)).map(([l,n])=>l+': '+v(n)), ...(txt.value.trim()?[txt.value.trim()]:[])].join('\n');
+      $('sendform').requestSubmit() }) }
+  // "New report": the same, with the choice between a classic and an HTML report
+  const nf=$('newform');
+  if(nf){ const show=on=>{ nf.hidden=!on; starts.hidden=on; if(on) nf.shows.focus() };
+    $('newstart').onclick=()=>show(true); $('newback').onclick=()=>show(false);
+    nf.addEventListener('input',()=>nf.shows.setCustomValidity(''));
+    nf.addEventListener('submit',e=>{ e.preventDefault(); const more=txt.value.trim();
+      if(!nf.shows.value.trim()&&!more&&!shots.length){ nf.shows.setCustomValidity('What should the report show?'); nf.shows.reportValidity(); return }
+      txt.value=['We need a new report that shows: '+(nf.shows.value.trim()||'see below'),'For which companies: '+(nf.companies.value.trim()||'all companies'),
+        'Report type: '+nf.kind.value, ...(more?[more]:[])].join('\n');
       $('sendform').requestSubmit() }) }
   // the panel is only touched when something really changed, so nothing restarts or flickers
   const stage=$('stage'), say=$('say'), team=$('team'), stop=$('stopbtn');

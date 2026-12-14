@@ -383,6 +383,44 @@ You cannot modify files. Use run_query to verify results against real data (row 
 ]
 
 
+
+HTML_TEXT = {"manager": """
+HTML REPORTS (optional report type)
+- A new report is "Classic SSRS" (the default) or "HTML Report". Build HTML ONLY when the human's message says
+  "Report type: HTML Report" or asks for an interactive / HTML / web page. Otherwise build classic and don't ask.
+- An HTML report is a normal report PLUS one page settings file. Same steps, same checks, same approval:
+  1. scout, as always.
+  2. sql_dev writes the query. Say in the brief that it is an HTML report (library/HTML_REPORTS.md, "The data").
+  3. designer builds the RDL AND "<Title>.page.json" beside it. Say "HTML report" and name the question readers will ask first.
+  4. tester reviews both files.
+  5. You publish with both files. The platform also opens the page in a real browser and compares its totals:
+     ```publish
+     {"file": ".../<Title>.rdl", "page": ".../<Title>.page.json", "title": "<Title>", "final_folder": "...", "test_params": [...]}
+     ```
+  6. ALWAYS send the designer the publication_id, both files and the test parameters once, to look at the page
+     (preview_page, desktop and phone) and polish it. Then publish again with the publication_id, "file" and "page".
+     Only then give the human the link.
+- Tell the human they can switch to "Classic view", Excel and PDF from the page itself. Never mention settings files.
+- Very long lists (tens of thousands of rows) and reports for subscriptions or printing are better as Classic: say so.
+""", "sql_dev": """
+HTML REPORTS (optional report type; only when the brief says so): read library/HTML_REPORTS.md, section "The data".
+In short: one row per item with plain figures that add up (no percentages, no ready-made text). Give the comparison
+figure its own column. A chart over time needs its own small dataset (one row per month). At most about 5,000 rows.
+""", "designer": """
+HTML REPORTS (optional report type; only when the brief says so)
+- Read library/HTML_REPORTS.md first: it is short and has everything. Build the RDL as always (house style, it is the
+  "Classic view"), then write "<Title>.page.json" beside it. You never write HTML, CSS or JavaScript.
+- Design it like an editor: what does the reader want to know first? That is measure 1 and the headline. Then 3 to 5
+  tiles, then 2 or 3 charts that each answer a DIFFERENT question, then the table.
+- validate_page until there are no errors. After publishing: preview_page, Read BOTH screenshots, fix what is
+  cut off, empty, crowded or unclear, and look again. Check one company with big numbers and one with few rows.
+""", "tester": """
+HTML REPORTS (optional report type; only when the brief says so): besides the RDL, run validate_page on the
+.page.json and read library/HTML_REPORTS.md, section "Checks". Compare each calculation and label with the query: a
+percentage must be total divided by total, "before" must cover the same days as "now", and goodWhen must fit.
+"""}
+
+
 def seed():
     # insert missing default agents FIRST, so the (idempotent) migrations below also apply to fresh installs
     for a in AGENTS:
@@ -560,3 +598,10 @@ def seed():
             if p != a["system_prompt"]:
                 db.x("update agents set system_prompt=?, session_id=null where id=?", (p, a["id"]))
         db.x("insert or replace into meta values('seed_v15','1')")
+    # v16: HTML reports as an optional report type beside classic SSRS
+    if not db.one("select v from meta where k='seed_v16'"):
+        for a in db.q("select * from agents"):
+            extra = HTML_TEXT.get("manager" if a["can_delegate"] else a["key"])
+            if extra and "HTML REPORTS (optional" not in a["system_prompt"]:
+                db.x("update agents set system_prompt=?, session_id=null where id=?", (a["system_prompt"] + "\n" + extra, a["id"]))
+        db.x("insert or replace into meta values('seed_v16','1')")

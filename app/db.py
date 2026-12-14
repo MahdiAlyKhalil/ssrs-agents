@@ -124,6 +124,8 @@ MIGRATIONS = [  # (table, column, declaration) — added if missing
     ("decisions", "conv_id", "integer"),
     ("publications", "conv_id", "integer"),
     ("agent_notes", "conv_id", "integer"),
+    ("publications", "page_file", "text"),        # HTML report: the designer's page settings (null = classic SSRS report)
+    ("publications", "page_check", "text"),       # JSON: last automatic browser check {problems, warnings, shots, runs}
 ]
 
 LEARN_SCHEMA = """
