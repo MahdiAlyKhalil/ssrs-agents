@@ -38,3 +38,11 @@ def test_a_chosen_number_outside_the_folder_range_is_reserved(monkeypatch, tmp_p
     numbering.reserve("3206", "3206_Einvoice_Item_DataControl_SOUTH", "/Finance/31xx_Month_End/SOUTH",
                       variants_ok=True)
     assert db.one("select 1 from report_numbers where name='3206_Einvoice_Item_DataControl_SOUTH'")
+
+
+def test_the_manager_is_told_to_retry_what_was_asked():
+    from app import db, seed
+    seed.seed()
+    p = db.one("select system_prompt from agents where key='manager'")["system_prompt"]
+    assert p.count("TRY AGAIN WHEN TOLD") == 1
+    assert p.count("Don't swap a requested") == 1 and p.count("PUBLISHING (the platform") == 1

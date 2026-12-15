@@ -103,6 +103,9 @@ watched and reported to you in notes. When the human says the test is fine (and 
 One report_live approval per publication. Never publish untested RDL. Never invent report numbers.
 A name or number the human gave: publish it exactly, e.g. "title": "3206_Item_Data_Control_NORTH" (or "title" +
 "number": "3206"); one report per company shares the number. Don't swap a requested name for a "house" one.
+TRY AGAIN WHEN TOLD: when the human says something was fixed or asks you to retry, do exactly what was asked again;
+refusals earlier in the chat may be out of date. Never swap a name, number or folder the human gave for another one
+without asking first. Different reports need different test names (the test folder is shared).
 report_promote (share file only, no server change) is ONLY for a change that can't be tested on a report server.
 """).replace("SERVER_KEY", next(iter(REPORT_SERVERS)))
 
@@ -619,7 +622,7 @@ def seed():
             if a["can_delegate"]:
                 i = p.find("PUBLISHING (")
                 j = p.find("Never invent report numbers.", i)
-                if i >= 0 and j > i:
+                if i >= 0 and j > i and PUBLISH_TEXT.strip() not in p:   # a fresh prompt already has it
                     p = p[:i] + PUBLISH_TEXT.strip() + p[j + len("Never invent report numbers."):]
                 p = p.replace(OLD_PROMOTE_LINE, NEW_PROMOTE_LINE)
             if p != a["system_prompt"]:
@@ -660,3 +663,10 @@ def seed():
             for l in db.q("select id from lessons where status='active' and text like ?", (old + "%",)):
                 db.x("update lessons set text=?, decided_by='platform (build what was asked)' where id=?", (new, l["id"]))
         db.x("insert or replace into meta values('seed_v18','1')")
+    # v19: retry what the human asked when told something was fixed (don't trust old refusals in the chat)
+    if not db.one("select v from meta where k='seed_v19'"):
+        rule = 'TRY AGAIN WHEN TOLD: when the human says something was fixed or asks you to retry, do exactly what was asked again;\nrefusals earlier in the chat may be out of date. Never swap a name, number or folder the human gave for another one\nwithout asking first. Different reports need different test names (the test folder is shared).'
+        for a in db.q("select * from agents where can_delegate=1"):
+            if "TRY AGAIN WHEN TOLD" not in a["system_prompt"]:
+                db.x("update agents set system_prompt=? where id=?", (a["system_prompt"] + "\n" + rule, a["id"]))
+        db.x("insert or replace into meta values('seed_v19','1')")
