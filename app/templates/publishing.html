@@ -21,9 +21,11 @@
   {% if r.live_backup %}<div class="role">Previous live version backed up: {{ r.live_backup }}</div>{% endif %}
   {% if r.moved_by %}<div class="role">{{ r.status }} by {{ r.moved_by }} · {{ r.moved|clock }}</div>{% endif %}
   <div class="role" style="word-break:break-all">Source: {{ r.file }}</div>
-  {% if r.status=='testing' and can('approver') %}
-  <form method="post" action="/publishing/{{ r.id }}/remove" style="margin-top:8px" onsubmit="return this.querySelector('[name=sure]').checked">
-    <label class="role"><input type="checkbox" name="sure"> I'm sure</label> <button class="bad">Remove test copy from the server</button></form>{% endif %}
+  {% if r.status=='testing' and can('approver') %}{% if r.in_test %}
+  <form method="post" action="/publishing/{{ r.id }}/remove" style="margin-top:8px">
+    <label class="role"><input type="checkbox" name="sure" required> I'm sure</label> <button class="bad">Remove test copy from the server</button></form>
+  {% else %}<div class="role" style="margin-top:8px;color:var(--warn)">This test copy is outside the test folder (it was published before the test folder
+    was set up), so the app won't delete it. Ask for it to be removed by hand.</div>{% endif %}{% endif %}
 </div>
 {% else %}<div class="note">Nothing published yet. Ask Marcus for a new report; when it's built and tested he publishes it here and gives you the link.</div>{% endfor %}
 {% endblock %}

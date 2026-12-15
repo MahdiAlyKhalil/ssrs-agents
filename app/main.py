@@ -849,6 +849,7 @@ def publishing(request: Request, msg: str = "", error: str = ""):
                    order by (p.status='testing') desc, p.id desc limit 100""")
     for r in rows:
         r["link"] = publish.link(r) if r["status"] in ("testing", "live") else None
+        r["in_test"] = bool(r["test_path"]) and publish._in_test(r["server"], r["test_path"])
     return render(request, "publishing.html", rows=rows, msg=msg, error=error, servers=list(REPORT_SERVERS.values()))
 
 
