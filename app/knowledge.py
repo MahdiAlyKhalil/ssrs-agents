@@ -24,6 +24,31 @@ def _agents_csv(v):
     return ",".join(ok) or "*"
 
 
+_STOP = set("that this with from into than then them they their there when where which while what have been only also must "
+             "should would could does dont doesn about after before other every each same more most less some such just like "
+             "very used uses using".split())
+
+
+def _words(t):
+    return {w for w in re.findall(r"[a-z0-9_$]+", (t or "").lower()) if len(w) > 3 and w not in _STOP}
+
+
+def overlap(a, b):
+    """Share of the shorter text's meaningful words that the other one also has. Rewordings of one fact score 0.5+."""
+    A, B = _words(a), _words(b)
+    return len(A & B) / max(1, min(len(A), len(B)))
+
+
+def related(text, skip=None, limit=3, floor=0.35):
+    """Active or proposed lessons that cover much the same ground, best first."""
+    rows = [(overlap(text, r["text"]), r) for r in db.q("select * from lessons where status in ('proposed','active')")
+            if r["id"] != skip]
+    return [r for s, r in sorted(rows, key=lambda x: -x[0]) if s >= floor][:limit]
+
+
+SAME = 0.5
+
+
 def similar(text, statuses=("proposed", "active")):
     n = _norm(text)
     marks = ",".join("?" * len(statuses))
@@ -37,15 +62,26 @@ KINDS = ("rule", "preference", "decision")   # business/house rule | a human's p
 
 
 def propose(text, agents="*", tags="", source="agent", agent_id=None, task_id=None, status="proposed", by=None,
-            kind="rule"):
+            kind="rule", report=None, replaces=None):
     text = (text or "").strip()
     if len(text) < 15:
         raise ValueError("lesson too short (one concrete, reusable sentence or two)")
     if len(text) > MAX_LESSON:
         raise ValueError(f"lesson too long ({len(text)} chars, max {MAX_LESSON}): keep it to the reusable rule")
+    if replaces is not None:
+        old = db.one("select * from lessons where id=? and status in ('proposed','active')", (int(replaces),))
+        if not old:
+            raise ValueError(f"lesson #{replaces} is not active or proposed, so there is nothing to replace")
+        replaces = old["id"]
     dup = similar(text)
-    if dup:
+    if dup and dup["id"] != replaces:
         raise ValueError(f"already known as lesson #{dup['id']} ({dup['status']})")
+    if source not in ("human", "seed"):
+        near = [r for r in related(text, skip=replaces, limit=1) if overlap(text, r["text"]) >= SAME]
+        if near:
+            r = near[0]
+            raise ValueError(f"lesson #{r['id']} ({r['status']}) already covers this: \"{r['text'][:300]}\". If yours adds "
+                             f"something, propose ONE full improved wording with \"replaces\": {r['id']}; otherwise drop it.")
     if source not in ("human", "seed"):
         # an unconfirmed assumption is the team's own guess: it can't be passed off as team knowledge
         from . import decisions
@@ -56,10 +92,21 @@ def propose(text, agents="*", tags="", source="agent", agent_id=None, task_id=No
     if isinstance(tags, list):
         tags = ",".join(tags)
     kind = kind if kind in KINDS else "rule"
-    return db.x("""insert into lessons(text,agents,tags,status,source,agent_id,task_id,created,decided,decided_by,kind)
-                   values(?,?,?,?,?,?,?,?,?,?,?)""",
-                (text, _agents_csv(agents), str(tags or "")[:120], status, source, agent_id, task_id, db.now(),
-                 db.now() if status == "active" else None, by, kind))
+    report = (str(report).strip()[:80] or None) if report else None
+    lid = db.x("""insert into lessons(text,agents,tags,status,source,agent_id,task_id,created,decided,decided_by,kind,report,replaces)
+                  values(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               (text, _agents_csv(agents), str(tags or "")[:120], status, source, agent_id, task_id, db.now(),
+                db.now() if status == "active" else None, by, kind, report, replaces))
+    if status == "active":
+        _retire_replaced(lid, by)
+    return lid
+
+
+def _retire_replaced(lid, by):
+    r = db.one("select replaces from lessons where id=?", (lid,))
+    if r and r["replaces"]:
+        db.x("update lessons set status='retired', decided=?, decided_by=?, note=? where id=? and status in ('proposed','active')",
+             (db.now(), by, f"Replaced by #{lid}.", r["replaces"]))
 
 
 def decide(lid, approve, by, text=None, agents=None, note=""):
@@ -72,6 +119,8 @@ def decide(lid, approve, by, text=None, agents=None, note=""):
         db.x("update lessons set agents=? where id=?", (_agents_csv(agents), lid))
     db.x("update lessons set status=?, decided=?, decided_by=?, note=? where id=?",
          ("active" if approve else "rejected", db.now(), by, note, lid))
+    if approve:
+        _retire_replaced(lid, by)
     return db.one("select * from lessons where id=?", (lid,))
 
 
@@ -84,15 +133,25 @@ def for_agent(key):
                    order by (source='seed') desc, id""", (f"%,{key},%",))
 
 
-def block(key):
-    """The 'team knowledge' section appended to an agent's instructions for one run."""
-    rows = for_agent(key)
+def mentions(report, context):
+    """Does a task text talk about this report? Numbers match as whole words ("2401", not "24010"); titles anywhere."""
+    if not report or not context:
+        return False
+    c = context.lower()
+    return any(re.search(rf"(?<![\w]){re.escape(k)}(?![\w])", c) for k in (x.strip().lower() for x in report.split(",")) if k)
+
+
+def block(key, context=""):
+    """The 'team knowledge' section appended to an agent's instructions for one run. Lessons for one report only come
+    along when the task mentions that report."""
+    rows = [r for r in for_agent(key) if not r.get("report") or mentions(r["report"], context)]
     if not rows:
         return ""
     out, size, used = [], 0, []
     for r in rows:
         kind = r.get("kind") or "rule"
-        line = f"- [L{r['id']}]{'' if kind == 'rule' else ' (' + kind + ')'} {r['text']}"
+        line = (f"- [L{r['id']}]{'' if kind == 'rule' else ' (' + kind + ')'}"
+                f"{' (report ' + r['report'] + ')' if r.get('report') else ''} {r['text']}")
         if size + len(line) > KNOWLEDGE_CHARS:
             out.append(f"- (+{len(rows) - len(used)} more lessons: use search_knowledge)")
             break

@@ -96,6 +96,10 @@ async def _watch_loop():
             await asyncio.to_thread(publish.watch)
         except Exception as e:
             print("publish.watch failed:", e)
+        try:
+            decisions.tidy()
+        except Exception as e:
+            print("tidying assumptions failed:", e)
 
 
 async def _retro_loop():
@@ -915,7 +919,9 @@ def knowledge_new(request: Request, text: str = Form(...), agents: str = Form("*
 
 @app.post("/knowledge/{lid}/decide")
 def knowledge_decide(request: Request, lid: int, decision: str = Form(...), text: str = Form(""),
-                     agents: str = Form(""), note: str = Form("")):
+                     agents: str = Form(""), note: str = Form(""), report: str = Form(None)):
+    if report is not None:
+        db.x("update lessons set report=? where id=?", (report.strip()[:80] or None, lid))
     r = knowledge.decide(lid, decision == "approve", uname(request), text or None, agents or None, note)
     if r and r["agent_id"]:
         db.note(r["agent_id"], f"💡 Lesson #{lid} {'APPROVED: the team now gets it in every run' if decision == 'approve' else 'rejected'}"
@@ -924,8 +930,11 @@ def knowledge_decide(request: Request, lid: int, decision: str = Form(...), text
 
 
 @app.post("/knowledge/{lid}/status")
-def knowledge_status(request: Request, lid: int, status: str = Form(...), text: str = Form(""), agents: str = Form("")):
+def knowledge_status(request: Request, lid: int, status: str = Form(...), text: str = Form(""), agents: str = Form(""),
+                     report: str = Form(None)):
     if status in ("active", "retired"):
+        if report is not None:
+            db.x("update lessons set report=? where id=?", (report.strip()[:80] or None, lid))
         if text.strip():
             db.x("update lessons set text=? where id=?", (text.strip(), lid))
         if agents.strip():

@@ -295,6 +295,36 @@ def open_assumption_like(text):
     return None
 
 
+def tidy(days=3):
+    """Close assumptions nobody needs any more: their report went live or was removed, or their chat ended (no report
+    in test and nothing said for `days`). Closed is not rejected: it just stops being repeated to the human."""
+    old, n = db.now() - days * 86400, 0
+    pubs = db.q("select title, name, status, conv_id from publications")
+
+    def pub_of(r):          # the report an assumption is about: by its title or its number, else (no topic) by its chat
+        t = (r["topic"] or "").lower()
+        nums = set(re.findall(r"\b\d{4,5}\b", t))
+        if not t:
+            return [p for p in pubs if r["conv_id"] and p["conv_id"] == r["conv_id"]]
+        return [p for p in pubs if any(x and (x.lower() in t or t in x.lower()) for x in (p["title"], p["name"]))
+                or nums & set(re.findall(r"\b\d{4,5}\b", f"{p['name'] or ''} {p['title'] or ''}"))]
+    for r in db.q("select * from decisions where kind='assumption' and status='open'"):
+        ps, why = pub_of(r), None
+        if ps and all(p["status"] in ("live", "removed") for p in ps):
+            why = "Closed: the report " + ("went live" if any(p["status"] == "live" for p in ps) else "was removed") + "."
+        elif not any(p["status"] == "testing" for p in ps) and r["created"] < old:
+            last = db.one("""select max(ts) t from messages where conv_id=? and role in ('user','assistant')
+                             and not (role='user' and task_id is not null)
+                             and (select kind from conversations where id=?)='chat'""",   # the shared team channel never "ends"
+                          (r["conv_id"], r["conv_id"]))["t"] if r["conv_id"] else None
+            if (last or r["created"]) < old:
+                why = f"Closed: the conversation ended (nothing new for {days} days)."
+        if why:
+            db.x("update decisions set status='closed', answer=?, decided=?, decided_by='platform' where id=?", (why, db.now(), r["id"]))
+            n += 1
+    return n
+
+
 def _line(r):
     topic = f"[{r['topic']}] " if r["topic"] else ""
     if r["kind"] == "question":
@@ -303,16 +333,23 @@ def _line(r):
     return f"- A{r['id']} {topic}({r['risk']}) {r['text']}"
 
 
-def delivery_text(topic=None):
-    """What every handover to the human must mention."""
+def delivery_text(topic=None, mark=False):
+    """What every handover to the human must mention: new assumptions and risky ones; those already shown are only
+    counted. mark=True records them as shown (the human gets this text)."""
     rows = open_items(topic)
     if not rows:
         return ""
     qs = [_line(r) for r in rows if r["kind"] == "question"]
-    asm = [_line(r) for r in rows if r["kind"] == "assumption"]
+    every = [r for r in rows if r["kind"] == "assumption"]
+    tell = [r for r in every if not r.get("shown") or r["risk"] == "high"][:12]
+    seen = len(every) - len(tell)
+    if mark and tell:
+        db.x(f"update decisions set shown=? where id in ({','.join(str(r['id']) for r in tell)})", (db.now(),))
+    asm = [_line(r) for r in tell]
     out = []
-    if asm:
-        out.append("UNCONFIRMED ASSUMPTIONS (the team's own picks, not approved rules):\n" + "\n".join(asm[:15]))
+    if asm or seen:
+        out.append("UNCONFIRMED ASSUMPTIONS (the team's own picks, not approved rules):\n" + "\n".join(asm)
+                   + (f"\n(+ {seen} the human has already seen: don't list them again; they are on the Approvals page)" if seen else ""))
     if qs:
         out.append("QUESTIONS STILL WAITING FOR THE HUMAN:\n" + "\n".join(qs))
     return "\n".join(out)

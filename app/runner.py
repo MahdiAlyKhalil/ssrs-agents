@@ -141,7 +141,7 @@ async def run_agent(agent_id, prompt, task_id=None, fresh=False, model=None, no_
             agent = db.one("select * from agents where id=?", (agent_id,))
             agent.update(session(agent_id, conv))
             prompt_file = DATA / f"prompt_{agent['key']}{run}.md"      # per run: runs of one agent may overlap
-            prompt_file.write_text(agent["system_prompt"] + ("" if no_tools else knowledge.block(agent["key"])),
+            prompt_file.write_text(agent["system_prompt"] + ("" if no_tools else knowledge.block(agent["key"], prompt)),
                                    encoding="utf-8")
             ask = prompt
             if not fresh and not agent.get("session_id"):

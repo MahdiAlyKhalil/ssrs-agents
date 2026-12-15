@@ -108,7 +108,10 @@ TOOLS = [
          "text": {"type": "string"},
          "for_agents": {"type": "array", "items": {"type": "string"},
                         "description": "agent keys it applies to (manager, scout, sql_dev, designer, tester, analyst) or ['*']"},
-         "tags": {"type": "array", "items": {"type": "string"}}}, "required": ["text"]}},
+         "tags": {"type": "array", "items": {"type": "string"}},
+         "report": {"type": "string", "description": "only when it matters for ONE report: its number or title"},
+         "replaces": {"type": "integer", "description": "id of a lesson this improves (it is retired once yours is approved)"}},
+         "required": ["text"]}},
     {"name": "preview_report",
      "description": "SEE a report: renders one page of a publication's TEST copy on the report server as a PNG in "
                     "workspace/previews and returns its path. Then Read that PNG to look at it. Optional `file`: a fixed "
@@ -329,9 +332,13 @@ def call(name, a):
     if name == "propose_lesson":
         from app import db, knowledge
         key = os.environ.get("AGENT_KEY")
-        ag = db.one("select id from agents where key=?", (key,))
+        ag = db.one("select * from agents where key=?", (key,))
+        if ag and not ag["can_delegate"]:
+            from app import orchestrator
+            db.CONV.set(int(os.environ.get("AGENT_CONV") or 0) or None)
+            return {"status": orchestrator.suggest_lesson(ag, a["text"], a.get("report"))}
         lid = knowledge.propose(a["text"], a.get("for_agents") or "*", a.get("tags") or "", "agent",
-                                ag["id"] if ag else None)
+                                ag["id"] if ag else None, report=a.get("report"), replaces=a.get("replaces"))
         if ag:
             db.add_message(ag["id"], "system", f"💡 Lesson #{lid} proposed (waiting for a human): {a['text']}",
                            conv=int(os.environ.get("AGENT_CONV") or 0) or None)

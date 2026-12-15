@@ -115,9 +115,13 @@ async def route(agent_id, text, depth, from_task=False, task_id=None):
                 spawn(dispatch(agent_id, wake, depth + 1, conv=db.CONV.get()))
         elif kind == "lesson":
             for it in (data if isinstance(data, list) else [data]):
+                if not agent["can_delegate"]:
+                    suggest_lesson(agent, it.get("text", ""), it.get("report"))
+                    continue
                 try:
                     lid = knowledge.propose(it.get("text", ""), it.get("for") or it.get("agents") or "*",
-                                            it.get("tags") or "", "retro" if it.get("retro") else "agent", agent_id)
+                                            it.get("tags") or "", "retro" if it.get("retro") else "agent", agent_id,
+                                            report=it.get("report"), replaces=it.get("replaces"))
                     db.add_message(agent_id, "system", f"💡 Lesson #{lid} proposed (waiting for a human): {it.get('text')}")
                 except ValueError as e:
                     db.add_message(agent_id, "system", f"Lesson not added: {e}")
@@ -127,6 +131,23 @@ async def route(agent_id, text, depth, from_task=False, task_id=None):
                 db.add_message(agent_id, "system", "Promotion request passed to the manager (raised after QA).")
                 continue
             _approval(agent, data)
+
+
+def suggest_lesson(agent, text, report=None):
+    """A worker's lesson goes to the manager, who proposes the few that are new and reusable (one voice, no copies)."""
+    text = (text or "").strip()
+    if len(text) < 15:
+        return "Lesson not passed on: too short."
+    near = knowledge.related(text, limit=1)
+    seen = f" Similar known lesson: #{near[0]['id']} \"{near[0]['text'][:200]}\"." if near else ""
+    mid = _manager_id()
+    if mid:
+        db.note(mid, f"💡 {agent['name']} suggests a lesson{' for report ' + str(report) if report else ''}: {text}{seen} "
+                     "At the end of this piece of work, propose it only if it is new and will help future reports "
+                     "(use \"replaces\" to improve a similar one, \"report\" if it only matters for one report).",
+                conv=db.CONV.get())
+    db.add_message(agent["id"], "system", "💡 Lesson passed to the manager, who decides whether it goes to the team.")
+    return "passed to the manager, who decides whether it goes to the team"
 
 
 def _held_key(agent_id, conv=None):
@@ -320,7 +341,7 @@ async def _publish(agent, d):
 
 
 def _open_list(topic):
-    t = decisions.delivery_text(topic)
+    t = decisions.delivery_text(topic, mark=True)
     return ("\n\nTell the human together with the link (plain English):\n" + t) if t else ""
 
 

@@ -159,8 +159,17 @@ WORKING EFFICIENTLY (tokens come out of the team's shared subscription limit, an
 - Keep tool results small: TOP and aggregates in SQL, limits on searches. Stop as soon as you can answer.
 - Final answer: lead with the result, use tables over prose, and don't repeat the brief.
 - When you learn something REUSABLE (a data quirk, the right table or filter, a business rule, a human's correction),
-  propose it with propose_lesson or a ```lesson``` block: {"text": "...", "for": ["sql_dev"], "tags": ["sales"]}.
-  A human approves it, and every future run then gets it. Don't propose one-off facts.
+  put it in a ```lesson``` block: {"text": "...", "for": ["sql_dev"], "tags": ["sales"]} (+ "report": "2401" when it
+  only matters for one report). The manager decides whether it goes to the team; a human approves it. One-off facts: no.
+"""
+
+LESSON_TEXT = """
+TEAM KNOWLEDGE (you alone propose lessons; the workers' suggestions reach you as notes)
+- At the end of a piece of work, propose at most 2 lessons, and only what will make the NEXT report better or faster.
+  Call search_knowledge first. Improve an existing lesson with "replaces": <id> instead of adding a near copy.
+- A fact about one report only (its test parameters, one odd column) gets "report": "<number or title>": the team then
+  gets it only when a task mentions that report.
+- Assumptions are not lessons. Hand-overs list only new or risky assumptions; don't repeat ones the human has seen.
 """
 
 MANAGER_LEARNING = """
@@ -605,3 +614,17 @@ def seed():
             if extra and "HTML REPORTS (optional" not in a["system_prompt"]:
                 db.x("update agents set system_prompt=?, session_id=null where id=?", (a["system_prompt"] + "\n" + extra, a["id"]))
         db.x("insert or replace into meta values('seed_v16','1')")
+    # v17: lessons come from the manager only; one-report lessons; workers suggest
+    if not db.one("select v from meta where k='seed_v17'"):
+        old = ('  propose it with propose_lesson or a ```lesson``` block: {"text": "...", "for": ["sql_dev"], "tags": ["sales"]}.\n'
+               "  A human approves it, and every future run then gets it. Don't propose one-off facts.\n")
+        new = LEARNING_TEXT.split("  put it in a ", 1)[1]
+        for a in db.q("select * from agents"):
+            p = a["system_prompt"].replace(old, "  put it in a " + new.rstrip("\n").rstrip('"').rstrip() + "\n")
+            if a["can_delegate"] and "TEAM KNOWLEDGE (you alone" not in p:
+                p += "\n" + LESSON_TEXT
+            if p != a["system_prompt"]:
+                db.x("update agents set system_prompt=?, session_id=null where id=?", (p, a["id"]))
+        # everything open so far was already listed in earlier hand-overs
+        db.x("update decisions set shown=? where kind='assumption' and status='open' and shown is null", (db.now(),))
+        db.x("insert or replace into meta values('seed_v17','1')")
