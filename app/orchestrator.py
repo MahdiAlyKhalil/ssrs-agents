@@ -303,7 +303,8 @@ async def _publish(agent, d):
             r = await asyncio.to_thread(publish.update_test, int(upd), d.get("file", ""), None, d.get("page"))
         else:
             r = await asyncio.to_thread(publish.publish_test, d.get("file", ""), d.get("title"), d.get("final_folder"),
-                                        d.get("replaces"), agent["id"], d.get("server"), d.get("page"))
+                                        d.get("replaces"), agent["id"], d.get("server"), d.get("page"),
+                                        d.get("number"))
     except Exception as e:
         db.note(agent["id"], f"❌ Publish to test folder refused/failed: {e}")
         return

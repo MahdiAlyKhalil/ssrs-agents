@@ -1,8 +1,10 @@
 """Report numbering & naming. House scheme seen on both servers:
    /<N>000_Area/<NN>xx_Subject/<Company|All Companies>/<number>_<Title>[_<COMPANY>]
 A number belongs to its folder range (21xx -> 2100-2199, 51-52xx -> 5100-5299, 105xx -> 10500-10599, 9000_ -> 9000-9999).
-Company variants of one report historically share a number (2164_X_CO1, 2164_X_CO2). New reports are All Companies
-(no suffix) and get a number NEVER used before anywhere: both servers, the share, and every number this platform issued."""
+Company variants of one report share a number (2164_X_CO1, 2164_X_CO2). A report is built for what was asked: one
+company (suffix _CO), one report per company, or All Companies (no suffix). A new number is NEVER used before anywhere
+(both servers, the share, every number this platform issued), except by company variants of the same title. The human
+may choose the number; it need not fit the folder range."""
 import re
 import time
 from collections import defaultdict
@@ -14,7 +16,7 @@ NUM = re.compile(r"^(\d{3,5}[A-Z]?)(?=[ _.\-])")
 RANGE_SUB = re.compile(r"^(\d{2,3})(?:-(\d{2,3}))?xx", re.I)      # 21xx, 51-52xx, 105xx
 RANGE_TOP = re.compile(r"^([1-9]\d?)000(?=[_ ])")                  # 2000_Retail, 13000_SETS
 BAD_CHARS = re.compile(r'[\\/:*?"<>|#%&+;]')
-NOISE = re.compile(r"\b(copy|test|new|old|final|v\d+|temp|tmp)\b", re.I)
+NOISE = re.compile(r"(?<![A-Za-z0-9])(copy|test|new|old|final|v\d+|temp|tmp)(?![A-Za-z0-9])", re.I)   # "_" separates words too
 
 
 KNOWN_COMPANIES = set(SITE["companies"])
@@ -96,40 +98,71 @@ def suggest(folder):
     if nxt > hi:   # range exhausted at the top: first number never used anywhere
         free = [n for n in range(lo + 1, hi + 1) if n not in ints]
         if not free:
-            return {"ok": False, "error": f"Range {lo}-{hi} is full. Ask the human."}
+            return {"ok": False, "error": f"Range {lo}-{hi} is full. Ask the human which number to use "
+                                           f"(publish it with \"number\")."}
         nxt = free[0]
     return {"ok": True, "number": str(nxt), "range": f"{lo}-{hi}", "used_in_range": len(in_range),
             "highest_used": in_range[-1] if in_range else None}
 
 
-def reserve(number, name, folder, publication_id=None):
-    if used_numbers().get(number):
+def reserve(number, name, folder, publication_id=None, variants_ok=False):
+    if variants_ok:
+        chk = check_number(number, name.split("_", 1)[-1] if NUM.match(name) else name)
+        if not chk["ok"]:
+            raise ValueError(chk["error"])
+        if db.one("select 1 from report_numbers where number=?", (number,)):
+            return    # already reserved by a company variant of this report: they share it
+    elif used_numbers().get(number):
         raise ValueError(f"Number {number} is already used: {sorted(used_numbers()[number])[:3]}")
     db.x("insert into report_numbers(number,name,publication_id,reserved,folder) values(?,?,?,?,?)",
          (number, name, publication_id, db.now(), folder))
 
 
 def clean_title(title):
-    t = re.sub(r"\s+", " ", (title or "").replace("_", " ")).strip(" .-")
-    return t
+    """Title as requested (underscores kept), with runs of spaces collapsed."""
+    return re.sub(r"\s+", " ", (title or "")).strip(" .-")
 
 
-def check_title(title, all_companies=True):
-    """House naming rules for a NEW report title (without the number)."""
+def take_number(title):
+    """'3206_Item Check_NORTH' -> ('3206', 'Item Check_NORTH'): a number the human put in the requested name."""
+    m = NUM.match((title or "").strip())
+    return (m.group(1), title.strip()[m.end():].lstrip(" _.-")) if m else (None, title)
+
+
+def _same_report(a, b):
+    """Same title (any company suffix, spaces or underscores)."""
+    k = lambda n: re.sub(r"[\s_]+", " ", split_name("0000_" + n)[1]).strip().lower()
+    return k(a) == k(b)
+
+
+def check_number(number, title):
+    """A number chosen by the human: free, or used only by company variants of this same title."""
+    if not re.fullmatch(r"\d{3,5}[A-Z]?", str(number or "")):
+        return {"ok": False, "error": f"'{number}' is not a report number."}
+    others = sorted(u for u in used_numbers().get(str(number), ())
+                    if not _same_report(split_name(u.split(":", 1)[1].rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+                                                   .removesuffix(".rdl"))[1] or "", title))
+    if others:
+        return {"ok": False, "error": f"Number {number} is already used by another report: {others[:3]}. Ask the human for another."}
+    return {"ok": True, "number": str(number)}
+
+
+def check_title(title, all_companies=False):
+    """House naming rules for a NEW report title. A leading number and a company suffix are allowed (one-company
+    reports, numbers the human chose); all_companies=True refuses the suffix."""
     issues = []
+    number, title = take_number(title)
     t = clean_title(title)
-    if t != (title or "").strip():
-        issues.append("Use single spaces (no underscores/double spaces) inside the title.")
-    if NUM.match(t + " "):
-        issues.append("Don't include the number: the platform assigns it.")
+    if "  " in (title or "").strip():
+        issues.append("Use single spaces inside the title.")
     if BAD_CHARS.search(t):
         issues.append('Remove characters \\ / : * ? " < > | # % & + ;')
     if NOISE.search(t):
         issues.append("Remove words like Copy/Test/New/Old/Final/v2: the title describes the content.")
-    _, _, comp = split_name("0000_" + t)
+    _, base, comp = split_name("0000_" + t)
     if all_companies and comp:
         issues.append(f"All Companies reports have no company suffix (_{comp}): the company is a parameter.")
-        t = split_name("0000_" + t)[1]
+    t = base or t
     if len(t) > 70:
         issues.append(f"Too long ({len(t)} chars, max 70).")
     if len(t) < 8:
@@ -141,12 +174,21 @@ def check_title(title, all_companies=True):
     # same title already deployed?
     c = index.conn()
     try:
-        same = [f"{s}:{p}" for s, p, n in c.execute("select server, path, name from deployed") if split_name(n)[1].lower() == t.lower()]
+        same = [f"{s}:{p}" for s, p, n in c.execute("select server, path, name from deployed")
+                if _same_report(n.split("_", 1)[-1] if NUM.match(n) else n, title) and split_name(n)[2] == comp
+                and not p.lower().startswith(("/ai_test/", "ai_test/"))]
     finally:
         c.close()
     if same:
         issues.append(f"A report with this title already exists: {same[:3]}. Reuse/extend it or pick a distinct title.")
-    return {"ok": not issues, "issues": issues, "suggested_title": suggestion}
+    out = {"ok": not issues, "issues": issues, "suggested_title": suggestion + (f"_{comp}" if comp and not all_companies else ""),
+           "company": comp}
+    if number:
+        out["number"] = check_number(number, title)
+        if not out["number"]["ok"]:
+            out["ok"] = False
+            issues.append(out["number"]["error"])
+    return out
 
 
 def audit():

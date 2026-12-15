@@ -50,7 +50,10 @@ Ask the human for sign-off (anything that changes a real report, or any risky st
 """
 
 ALL_COMPANIES_TEXT = site.fill("""
-NEW REPORTS = ALL COMPANIES (house standard): one report for every company, never one copy per company.
+NEW REPORTS: BUILD WHAT WAS ASKED. One company -> a report for that company only. "One per company" -> one
+report per company (suffix _CO, same number). "All companies" -> one All Companies report (below). Never assume All
+Companies; if the request doesn't say which companies, ask the human.
+ALL COMPANIES REPORTS (only when asked): one report for every company, never one copy per company.
 - Data source: shared {@MAIN_DS} ({@SQL_A} / {@MAIN_DB}, {@RS_MAIN}). Company parameter P_CompanyPath (prompt "Company",
   single value, label shown in the header via Parameters!P_CompanyPath.Label), filled by dataset DataSet_Company:
     select FullPath as Code, rtrim(Company) as Descr from {@COMPANY_DB}.dbo.[Company details]
@@ -67,8 +70,10 @@ NEW REPORTS = ALL COMPANIES (house standard): one report for every company, neve
   <Fields> explicitly (SSRS can't infer them from dynamic SQL).
 - Testing: run_query refuses EXEC, so expand the dynamic SQL yourself for 2 companies (one local like [{@CO_LOCAL}, one
   linked like {@LINKED_PREFIX}) and run it as a plain SELECT on {@SQL_A} / {@MAIN_DB}.
-- Naming: <number>_<Title>, no company suffix. NEVER invent or reuse a number: suggest_report_number(final folder)
-  and check_report_name(title); the platform assigns and reserves the number when it publishes.
+- Naming: use the name the human gave, exactly (underscores, company suffix and number included). Otherwise
+  <number>_<Title>[_<CO>] (no suffix for All Companies). A number the human chose is used as is (it may sit outside the
+  folder range; company variants share it); otherwise suggest_report_number(final folder). Never invent a number.
+  check_report_name(title) checks a name (all_companies=true only for an All Companies report).
 - New RDL files are saved under the workspace (e.g. workspace/new/<Title>.rdl).
 """)
 
@@ -96,6 +101,8 @@ watched and reported to you in notes. When the human says the test is fine (and 
 {"kind": "report_live", "publication_id": 7, "final_folder": "/2000_Retail/21xx_Stock_Analysis/All Companies", "title": "Go live: Stock Ageing by Brand", "summary": "what it does, what was tested"}
 ```
 One report_live approval per publication. Never publish untested RDL. Never invent report numbers.
+A name or number the human gave: publish it exactly, e.g. "title": "3206_Item_Data_Control_NORTH" (or "title" +
+"number": "3206"); one report per company shares the number. Don't swap a requested name for a "house" one.
 report_promote (share file only, no server change) is ONLY for a change that can't be tested on a report server.
 """).replace("SERVER_KEY", next(iter(REPORT_SERVERS)))
 
@@ -358,6 +365,17 @@ LESSON_DECIMALS =site.fill("Report datasets must CAST every money, quantity, cos
 # site-specific starting lessons (settings.json "seed_lessons": [agents, tags, text])
 SEED_LESSONS = [tuple(x) for x in site.S.get("seed_lessons", [])]
 
+LESSON_FIXES = [   # (old text start, new text): rules that assumed every new report is All Companies
+    ("Report numbers come only from the platform",
+     "Report numbers: a number the human gives is used as is (company variants share it; it may sit outside the folder "
+     "range). Otherwise suggest_report_number; numbers are reserved on publish and never reused. Titles: the name the "
+     "human gave, exactly; otherwise no Test/Copy/v2 words, at most 70 chars (check_report_name)."),
+    ("Before building any NEW report, check the house rules first: new reports are ALL COMPANIES",
+     "Before building any NEW report, check which companies were asked for: one company -> that company only; one per "
+     "company -> separate reports (suffix _CO, same number); all companies -> the All Companies pattern (L1). Never "
+     "assume All Companies; if the request doesn't say, ask the human."),
+]
+
 AGENTS = [
     dict(key="manager", name="Marcus", title="Team Manager", emoji="🧭", model="sonnet",
          tools="", can_delegate=1, extra=MANAGER_EXTRA),
@@ -494,7 +512,7 @@ def seed():
     if not db.one("select v from meta where k='seed_v6'"):
         for a in db.q("select * from agents"):
             p = a["system_prompt"]
-            if "NEW REPORTS = ALL COMPANIES" not in p:
+            if "NEW REPORTS = ALL COMPANIES" not in p and "NEW REPORTS: BUILD WHAT WAS ASKED" not in p:
                 p += "\n" + ALL_COMPANIES_TEXT
             if a["key"] == "manager" and "PUBLISHING (" not in p:
                 p += "\n" + PUBLISH_TEXT
@@ -628,3 +646,17 @@ def seed():
         # everything open so far was already listed in earlier hand-overs
         db.x("update decisions set shown=? where kind='assumption' and status='open' and shown is null", (db.now(),))
         db.x("insert or replace into meta values('seed_v17','1')")
+    # v18: build what was asked (no All Companies default); names and numbers the human gives are used as given
+    if not db.one("select v from meta where k='seed_v18'"):
+        pairs = [('NEW REPORTS = ALL COMPANIES (house standard): one report for every company, never one copy per company.', 'NEW REPORTS: BUILD WHAT WAS ASKED. One company -> a report for that company only. "One per company" -> one\nreport per company (suffix _CO, same number). "All companies" -> one All Companies report (below). Never assume All\nCompanies; if the request doesn\'t say which companies, ask the human.\nALL COMPANIES REPORTS (only when asked): one report for every company, never one copy per company.'), ('- Naming: <number>_<Title>, no company suffix. NEVER invent or reuse a number: suggest_report_number(final folder)\n  and check_report_name(title); the platform assigns and reserves the number when it publishes.', '- Naming: use the name the human gave, exactly (underscores, company suffix and number included). Otherwise\n  <number>_<Title>[_<CO>] (no suffix for All Companies). A number the human chose is used as is (it may sit outside the\n  folder range; company variants share it); otherwise suggest_report_number(final folder). Never invent a number.\n  check_report_name(title) checks a name (all_companies=true only for an All Companies report).'), ('One report_live approval per publication. Never publish untested RDL. Never invent report numbers.', 'One report_live approval per publication. Never publish untested RDL. Never invent report numbers.\nA name or number the human gave: publish it exactly, e.g. "title": "3206_Item_Data_Control_NORTH" (or "title" +\n"number": "3206"); one report per company shares the number. Don\'t swap a requested name for a "house" one.')]
+        for a in db.q("select * from agents"):
+            p = a["system_prompt"]
+            for o, n in pairs:
+                if n not in p:   # a fresh prompt already has the new wording (the new text contains the old line)
+                    p = p.replace(o, n)
+            if p != a["system_prompt"]:
+                db.x("update agents set system_prompt=?, session_id=null where id=?", (p, a["id"]))
+        for old, new in LESSON_FIXES:
+            for l in db.q("select id from lessons where status='active' and text like ?", (old + "%",)):
+                db.x("update lessons set text=?, decided_by='platform (build what was asked)' where id=?", (new, l["id"]))
+        db.x("insert or replace into meta values('seed_v18','1')")

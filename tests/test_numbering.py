@@ -99,13 +99,10 @@ def test_good_title_passes():
 
 
 @pytest.mark.parametrize("title,fragment", [
-    ("Sales_by_Brand", "single spaces"),
     ("Sales  by Brand", "single spaces"),
-    ("3164 Sales by Brand", "number"),
     ("Sales: by Brand", "Remove characters"),
     ("Sales by Brand Copy", "Copy/Test"),
     ("Sales by Brand v2", "Copy/Test"),
-    ("Sales by Brand_NORTH", "company suffix"),
     ("Sales", "Too short"),
     ("Sales " * 20, "Too long"),
 ])
@@ -113,6 +110,14 @@ def test_bad_titles(title, fragment):
     r = numbering.check_title(title)
     assert not r["ok"]
     assert any(fragment in i for i in r["issues"]), r["issues"]
+
+
+def test_requested_names_pass_and_all_companies_has_no_suffix():
+    assert numbering.check_title("Sales_by_Brand")["ok"]                      # a name as the human wrote it
+    assert numbering.check_title("Sales by Brand_NORTH")["ok"]                # a one-company report
+    r = numbering.check_title("Sales by Brand_NORTH", all_companies=True)
+    assert not r["ok"] and any("company suffix" in i for i in r["issues"])
+    assert not numbering.check_title("Sales_by_Brand_Copy")["ok"]             # underscores don't hide Copy/Test
 
 
 def test_title_already_deployed_is_flagged():

@@ -230,14 +230,14 @@ def pick_server(server=None, replaces=None, final_folder=None):
                        f"\"server\": one of {', '.join(hits)}.")
 
 
-def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=None, server=None, page=None):
+def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=None, server=None, page=None, number=None):
     server = pick_server(server, replaces, final_folder)
     cfg = _cfg(server)
     tf = cfg["test_folder"]
     if not tf:
         raise PublishError(f"{cfg['label']} has no test folder configured.")
     p, summary = _validate_file(file, new_report=not replaces)
-    number = None
+    asked, number = number, None
     if replaces:
         replaces = "/" + replaces.strip().strip("/")
         if _in_test(server, replaces) or ssrs.item_type(server, replaces) != "Report":
@@ -247,19 +247,29 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
         final_folder = replaces.rsplit("/", 1)[0]
         page = page or _live_page_settings(server, replaces, p)
     else:
-        chk = numbering.check_title(title or "")
+        in_name, title = numbering.take_number(title or "")
+        if asked and in_name and str(asked) != in_name:
+            raise PublishError(f"The title says number {in_name} but \"number\" is {asked}: which one?")
+        given = str(asked or in_name or "").strip() or None
+        chk = numbering.check_title(title)
         if not chk["ok"]:
             raise PublishError("Title doesn't follow the naming rules:\n- " + "\n- ".join(chk["issues"]) +
                                f"\nSuggested: {chk['suggested_title']}")
         title = numbering.clean_title(title)
+        if given:   # the human chose the number: free, or shared only by company variants of this title
+            n = numbering.check_number(given, title)
+            if not n["ok"]:
+                raise PublishError(n["error"])
+            number = given
         if final_folder:
             final_folder = "/" + final_folder.strip().strip("/")
             if ssrs.item_type(server, final_folder) != "Folder":
                 raise PublishError(f"Final folder '{final_folder}' does not exist on {cfg['label']}. Ask the human.")
-            sug = numbering.suggest(final_folder)
-            if not sug["ok"]:
-                raise PublishError(sug["error"])
-            number = sug["number"]
+            if not number:
+                sug = numbering.suggest(final_folder)
+                if not sug["ok"]:
+                    raise PublishError(sug["error"])
+                number = sug["number"]
     page = _page_file(page, p) if page else None
     mapping, ds_problems = _map_datasources(server, summary)
     copy = reports.open_copy_for(p)
@@ -271,7 +281,7 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
         test_name = f"{name} (TEST {pid})"
     elif number:
         test_name = f"{number}_{title}"
-        numbering.reserve(number, test_name, final_folder, pid)
+        numbering.reserve(number, test_name, final_folder, pid, variants_ok=bool(given))
     else:
         test_name = f"TEST {pid}_{title}"     # number assigned when the final folder is chosen
     test_path = f"{tf}/{test_name}"

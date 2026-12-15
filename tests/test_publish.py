@@ -246,3 +246,14 @@ def test_multi_value_parameters_repeat_the_key():
     q = ssrs.param_query({"P_Posting": ["CE", "C M"], "P_LCY": 1})
     assert q == "P_Posting=CE&P_Posting=C%20M&P_LCY=1"
     assert ssrs.param_query(None) == ""
+
+
+def test_requested_name_and_number_are_published_as_given(server, rdl_file, monkeypatch):
+    from app import numbering
+    monkeypatch.setattr(numbering, "companies", lambda: {"NORTH", "SOUTH"})
+    a = new_pub(rdl_file, title="3206_Einvoice_Item_DataControl_NORTH")           # outside the 31xx range: human's choice
+    assert a["test_path"] == f"{TF}/3206_Einvoice_Item_DataControl_NORTH"
+    b = new_pub(rdl_file, title="Einvoice_Item_DataControl_SOUTH", number="3206")  # company variant shares it
+    assert b["test_path"] == f"{TF}/3206_Einvoice_Item_DataControl_SOUTH"
+    with pytest.raises(PublishError, match="already used by another report"):
+        new_pub(rdl_file, title="3206_Other Report_NORTH")

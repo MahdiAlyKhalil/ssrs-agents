@@ -58,10 +58,13 @@ TOOLS = [
                     "this platform. The platform reserves it when the report is published.",
      "inputSchema": {"type": "object", "properties": {"final_folder": {"type": "string"}}, "required": ["final_folder"]}},
     {"name": "check_report_name",
-     "description": "Check a NEW report title (without number) against the naming rules: no company suffix for All "
-                    "Companies reports, no Copy/Test/v2 words, no special characters, <=70 chars, not a duplicate title. "
+     "description": "Check a NEW report name against the naming rules: no Copy/Test/v2 words, no special characters, "
+                    "<=70 chars, not a duplicate. A company suffix (_CO1) is fine for a one-company report; set "
+                    "all_companies only for an All Companies report. A number at the start (3206_...) is one the "
+                    "human chose: it is checked as free (or shared only by company variants of this title). "
                     "Returns issues and a suggested title.",
-     "inputSchema": {"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]}},
+     "inputSchema": {"type": "object", "properties": {"title": {"type": "string"}, "all_companies": {"type": "boolean"}},
+                     "required": ["title"]}},
     {"name": "publication_status",
      "description": "Status of a publication (test link, test runs/errors/users seen in the server's execution log, "
                     "final path).",
@@ -305,7 +308,7 @@ def call(name, a):
         return numbering.suggest(a["final_folder"])
     if name == "check_report_name":
         from app import numbering
-        return numbering.check_title(a["title"])
+        return numbering.check_title(a["title"], bool(a.get("all_companies")))
     if name == "publication_status":
         from app import publish
         return publish.summary_for_agent(int(a["publication_id"]))

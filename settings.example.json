@@ -52,6 +52,6 @@
     ["sql_dev,analyst,tester", "sales",
      "Sales logic (Value Entry): [Item Ledger Entry Type]=1; amount = [Sales Amount (Actual)]; qty = -[Invoiced Quantity]; cost = -[Cost Amount (Actual)]. The fiscal year starts 1 April."],
     ["manager,designer,scout", "numbering",
-     "Report numbers come only from the platform: suggest_report_number, reserved on publish, never reused. Titles have no company suffix, no Test/Copy/v2 and at most 70 chars (check_report_name)."]
+     "Report numbers: a number the human gives is used as is (company variants share it; it may sit outside the folder range). Otherwise suggest_report_number; numbers are reserved on publish and never reused. Titles: the name the human gave, exactly; otherwise no Test/Copy/v2 words, at most 70 chars (check_report_name)."]
   ]
 }

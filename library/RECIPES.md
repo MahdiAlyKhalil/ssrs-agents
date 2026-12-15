@@ -1,6 +1,8 @@
 # PURPOSE: step-by-step recipes for the common jobs (fewest tool calls)
 
 ## New All Companies report (designer + sql_dev)
+Only when all companies were asked for. One company, or one report per company: same steps, but the query reads that
+company's own database directly (no company parameter), and the name is the one the human gave (number and _CO suffix kept).
 1. `suggest_report_number(final_folder)` and `check_report_name(title)`. The platform assigns the number on publish.
 2. sql_dev: write ONLY the main query, starting from `library/snippets/all_companies.sql`, blocks 4 and 6.
    CAST every number output column to decimal(19,2); NAV's decimal(38,20) overflows the report server.
