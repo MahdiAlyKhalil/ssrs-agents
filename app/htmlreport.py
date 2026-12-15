@@ -375,6 +375,10 @@ def check(spec, rdl_path):
         err("Add at least one chart block beside the table.")
     if not tiles:
         warn("No tiles: readers usually want 3 to 5 key figures.")
+    if re.search(r"<(?:\w+:)?(?:Chart|GaugePanel|Map)[\s>]", Path(rdl_path).read_text(encoding="utf-8", errors="ignore")):
+        warn("The report (classic view) has charts. In an HTML report the page has the charts and dashboards; keep the "
+             "classic view to the table(s) only: header, parameters, the detail table with totals (and the month table "
+             "for a trend). Remove the charts from the RDL.")
     if not spec.get("context"):
         warn("No context line: say which company, location and period the figures are for, e.g. \"{P_Company} · {P_Location}\".")
     if any(i["level"] == "error" for i in issues):

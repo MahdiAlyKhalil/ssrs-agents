@@ -17,6 +17,9 @@ Complete example: `templates/HtmlReport_Example.page.json` (sales, year against 
   date (first day of the month). Put it below the main table; it is useful in the classic view too. Give its detail
   group its own name (e.g. `MonthDetails`).
 - Up to about 5,000 rows. Longer lists: summarise, or build a classic report.
+- **The classic view is tables only.** The page has all the charts and key figures, so the RDL keeps just the header,
+  the parameters, the detail table with its totals (and the month table for a trend). No charts, gauges or maps in the
+  RDL: it stays clean for Excel, PDF and printing. The checker warns when the RDL has a chart.
 - Parameters are normal report parameters. The page shows every visible one as a filter, with the report's own lists and
   defaults. Short prompts look best ("Company", "As of date").
 

@@ -372,3 +372,11 @@ def test_team_learns_about_html_reports_once():
         p = db.one("select system_prompt p from agents where key=?", (key,))["p"]
         assert p.count("HTML REPORTS (optional") == 1
     assert "HTML REPORTS" not in db.one("select system_prompt p from agents where key='scout'")["p"]
+
+
+def test_the_classic_view_of_an_html_report_is_tables_only(rdl):
+    said = lambda: " ".join(i["msg"] for i in htmlreport.check(spec(), rdl)[0])  # noqa: E731
+    assert "classic view" not in said()
+    rdl.write_text(rdl.read_text(encoding="utf-8").replace("</ReportItems>", '<Chart Name="c1"></Chart></ReportItems>', 1),
+                   encoding="utf-8")
+    assert "Remove the charts from the RDL" in said()
