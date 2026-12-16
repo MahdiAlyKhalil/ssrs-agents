@@ -7,7 +7,8 @@ YellowGreen, Yellow, Orange) as backgrounds.
 **REFERENCE REPORT (copy its look):** `examples/REFERENCE - Sales Year vs Year by Item Category.rdl`, with pictures
 `examples/REFERENCE - Sales Year vs Year - page 1.png` / `page 2.png`. Open the PNGs first to see the target.
 **Enforced:** `validate_rdl` checks this standard (codes `style-*`). A NEW report cannot be published until every
-`style-*` issue is fixed. For changes to EXISTING reports they are advice only: don't restyle unless asked.
+`style-*` issue is fixed. For changes to EXISTING reports, and copies of an existing report (e.g. for another company), they are advice
+only: keep the original's look, don't restyle unless asked.
 
 ## Page
 - Narrow reports (body ≤ 28.9cm): A4 landscape, PageWidth 29.7cm, PageHeight 21cm, margins 0.4cm.

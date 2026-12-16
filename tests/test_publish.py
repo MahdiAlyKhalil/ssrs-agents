@@ -104,6 +104,23 @@ def test_house_style_required_for_new_reports_only(server, workspace, template_x
     assert r["test_path"] == f"{TF}/3105_Sales by Brand (TEST {r['publication_id']})"
 
 
+def test_a_copy_of_an_existing_report_for_another_company_keeps_its_look(server, workspace, template_xml,
+                                                                         monkeypatch):
+    from app import numbering
+    monkeypatch.setattr(numbering, "companies", lambda: {"NORTH", "SOUTH"})
+    monkeypatch.setattr(numbering, "used_numbers", lambda: {
+        "3105": {f"{SERVER}:{FINAL}/3105_Ledger Journals_QX2", "reserved:3105_Ledger Journals_QX2"},
+        "3106": {"reserved:3106_Stock Count_NORTH", f"{SERVER}:{TF}/3106_Stock Count_NORTH"}})
+    f = workspace / "Old Look.rdl"
+    f.write_text(template_xml.replace("Tahoma", "Comic Sans MS"), encoding="utf-8")
+    r = new_pub(f, title="3105_Ledger Journals_SOUTH")              # another company's version exists: a copy
+    assert r["test_path"] == f"{TF}/3105_Ledger Journals_SOUTH"
+    assert any("Copy of the existing report" in w for w in r["warnings"])
+    publish.update_test(r["publication_id"], str(f))              # fixing the test copy doesn't restyle it either
+    with pytest.raises(PublishError, match="House style"):         # only reserved/test versions: still a new report
+        new_pub(f, title="3106_Stock Count_SOUTH")
+
+
 def test_bad_title_refused(server, rdl_file):
     with pytest.raises(PublishError, match="naming rules"):
         new_pub(rdl_file, title="Sales_Report_Copy")

@@ -148,7 +148,8 @@ TOOLS = [
                     "If compare_to (the original) is given, also returns a structural diff and the issues NEWLY "
                     "introduced by the working copy. Also checks the HOUSE STYLE (codes style-*: page header strip, header band, "
                     "title font, notes below the table, fonts >= 10.5pt, house colours, repeating headings, charts). "
-                    "style-* issues BLOCK publishing a NEW report; for edits to existing reports they are advice. "
+                    "style-* issues BLOCK publishing a NEW report; for edits to existing reports, and copies of one for another "
+                    "company (same number and title, other suffix), they are advice: keep the original's look. "
                     "Not a render: use preview_report to look at the layout.",
      "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "compare_to": {"type": "string"}},
                      "required": ["path"]}},

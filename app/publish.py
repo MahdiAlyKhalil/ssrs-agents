@@ -200,13 +200,26 @@ def _validate_file(file, new_report=False):
     errs = [i["msg"] for i in issues if i["level"] == "error"]
     if errs:
         raise PublishError("Validator errors, fix before publishing:\n- " + "\n- ".join(errs[:10]))
-    if new_report:   # house style is mandatory for NEW reports (STYLE.md); edits to old reports only warn
-        style = [i["msg"] for i in issues if i["code"].startswith("style-") or i["code"] == "page-overflow"]
-        if style:
-            raise PublishError("House style (library/STYLE.md) not met. New reports must pass it before publishing; "
-                               "start from templates/AllCompanies_Skeleton.rdl or the reference in examples/:\n- " +
-                               "\n- ".join(style[:12]))
+    if new_report:
+        _style_gate(p, issues)
     return p, summary
+
+
+def _style_gate(p, issues=None):
+    """House style is mandatory for NEW reports (STYLE.md). Edits to existing reports, and copies of an existing
+    report for another company, only get advice: they keep the original's look unless the human asks otherwise."""
+    issues = rdl.lint(str(p)) if issues is None else issues
+    style = [i["msg"] for i in issues if i["code"].startswith("style-") or i["code"] == "page-overflow"]
+    if style:
+        raise PublishError("House style (library/STYLE.md) not met. New reports must pass it before publishing; "
+                           "start from templates/AllCompanies_Skeleton.rdl or the reference in examples/. (A copy of an "
+                           "existing report for another company keeps the original's look: publish it with the same "
+                           "number and title plus the company suffix.)\n- " + "\n- ".join(style[:12]))
+
+
+def _copy_of(number, title):
+    """The existing report this new one copies (another company's version), or None."""
+    return (numbering.existing_versions(number, title) or [None])[0]
 
 
 def pick_server(server=None, replaces=None, final_folder=None):
@@ -236,8 +249,9 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
     tf = cfg["test_folder"]
     if not tf:
         raise PublishError(f"{cfg['label']} has no test folder configured.")
-    p, summary = _validate_file(file, new_report=not replaces)
+    p, summary = _validate_file(file)
     asked, number = number, None
+    copied = None
     if replaces:
         replaces = "/" + replaces.strip().strip("/")
         if _in_test(server, replaces) or ssrs.item_type(server, replaces) != "Report":
@@ -270,6 +284,9 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
                 if not sug["ok"]:
                     raise PublishError(sug["error"])
                 number = sug["number"]
+        copied = _copy_of(number, title)
+        if not copied:
+            _style_gate(p)
     page = _page_file(page, p) if page else None
     mapping, ds_problems = _map_datasources(server, summary)
     copy = reports.open_copy_for(p)
@@ -305,6 +322,9 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
             e = PublishError(f"{e}\nThe platform account may lack the Publisher role on {tf} ({cfg['label']}).")
         raise PublishError(str(e))
     notes = [w for w in warns if "rsDataSourceReferenceNotPublished" not in w] + ds_problems
+    if copied:
+        notes.append(f"Copy of the existing report {copied}: it keeps the original's look (house style is advice "
+                     "only, don't restyle unless the human asks).")
     db.x("update publications set status='testing', name=?, test_path=?, warnings=? where id=?",
          (test_name if number or replaces else None, test_path, "\n".join(notes), pid))
     pub = get(pid)
@@ -375,7 +395,9 @@ def update_test(pid, file, test_params=None, page=None):
         raise PublishError("Refused: only reports inside the test folder can be updated this way.")
     if ssrs.item_type(p["server"], p["test_path"]) != "Report":
         raise PublishError(f"The test copy {p['test_path']} no longer exists; publish again instead.")
-    f, summary = _validate_file(file or p["file"], new_report=not p["replaces"])
+    f, summary = _validate_file(file or p["file"])
+    if not p["replaces"] and not _copy_of(p["number"], p["title"]):
+        _style_gate(f)
     page = page or p.get("page_file")
     page = _page_file(page, f) if page else None
     mapping, problems = _map_datasources(p["server"], summary)

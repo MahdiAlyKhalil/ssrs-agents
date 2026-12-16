@@ -55,3 +55,14 @@ def test_the_manager_is_told_to_retry_what_was_asked():
     p = db.one("select system_prompt from agents where key='manager'")["system_prompt"]
     assert p.count("TRY AGAIN WHEN TOLD") == 1
     assert p.count("Don't swap a requested") == 1 and p.count("PUBLISHING (the platform") == 1
+
+
+def test_the_team_copies_existing_reports_as_they_are():
+    from app import db, seed
+    seed.seed()
+    for key in ("manager", "designer", "tester"):
+        p = db.one("select system_prompt from agents where key=?", (key,))["system_prompt"]
+        assert p.count("COPIES OF EXISTING REPORTS") == 1, key
+    assert "a copy of an existing report keeps the original's look" in \
+        db.one("select system_prompt from agents where key='manager'")["system_prompt"]
+    assert "or a COPY of one" in db.one("select system_prompt from agents where key='designer'")["system_prompt"]

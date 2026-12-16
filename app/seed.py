@@ -263,9 +263,18 @@ HOUSE LOOK: EVERY NEW REPORT MUST LOOK LIKE THE REFERENCE
   copy that look: header strip, header band, title font, two-tone headings, Notes under the table.
   The RDL is examples/REFERENCE - Sales Year vs Year by Item Category.rdl: copy parts from it with rdl_find + Read.
 - validate_rdl enforces it (style-* codes). The platform REFUSES to publish a new report with any style-* issue, so
-  fix them all before handing back. For changes to an existing report, style-* is advice: don't restyle unasked.
+  fix them all before handing back. For changes to an existing report, or a COPY of one (e.g. for another
+  company), style-* is advice: keep the original's look, don't restyle unasked.
 - Charts only when asked: start from the chart kit (charts/*.xml, see STYLE.md > Charts and RECIPES.md
   "Add a chart"), never from scratch, then preview the chart page.
+"""
+
+COPY_RULE = """
+COPIES OF EXISTING REPORTS: when the human asks to copy an existing report (e.g. the same report for another
+company), copy it as it is and change only what the request needs (company, data source, table prefixes, name).
+Don't restyle it to the house look or change its layout or page size unless the human asks: always do what the
+human requested. Publish it with the original's number and title plus the new company suffix; the platform sees it
+is a copy and doesn't apply the house-style check (style-* is advice only).
 """
 
 HOUSE_LOOK_TESTER = """
@@ -280,7 +289,8 @@ Report each visual problem as an issue with the PNG path.
 """
 
 HOUSE_LOOK_MANAGER = """
-HOUSE LOOK + CHARTS: new reports must match the reference look (the platform enforces it at publish). When the human
+HOUSE LOOK + CHARTS: new reports must match the reference look (the platform enforces it at publish;
+a copy of an existing report keeps the original's look). When the human
 asks for a graph, ask what question it should answer if that's unclear (ranking, this year vs last, trend over time).
 Then have sql_dev make sure the data has the needed fields (e.g. month for a trend) and the designer add it from the
 chart kit. Mention charts to the human in plain words ("a bar chart of the top 10 categories").
@@ -663,6 +673,16 @@ def seed():
             for l in db.q("select id from lessons where status='active' and text like ?", (old + "%",)):
                 db.x("update lessons set text=?, decided_by='platform (build what was asked)' where id=?", (new, l["id"]))
         db.x("insert or replace into meta values('seed_v18','1')")
+    # v20: copies of existing reports keep the original's look (no house-style restyle unless asked)
+    if not db.one("select v from meta where k='seed_v20'"):
+        for a in db.q("select * from agents"):
+            p = a["system_prompt"].replace("fix them all before handing back. For changes to an existing report, style-* is advice: don't restyle unasked.", "fix them all before handing back. For changes to an existing report, or a COPY of one (e.g. for another\n  company), style-* is advice: keep the original's look, don't restyle unasked.").replace(
+                'new reports must match the reference look (the platform enforces it at publish).', "new reports must match the reference look (the platform enforces it at publish;\na copy of an existing report keeps the original's look).")
+            if (a["can_delegate"] or a["key"] in ("designer", "tester")) and "COPIES OF EXISTING REPORTS" not in p:
+                p += "\n" + COPY_RULE
+            if p != a["system_prompt"]:
+                db.x("update agents set system_prompt=?, session_id=null where id=?", (p, a["id"]))
+        db.x("insert or replace into meta values('seed_v20','1')")
     # v19: retry what the human asked when told something was fixed (don't trust old refusals in the chat)
     if not db.one("select v from meta where k='seed_v19'"):
         rule = 'TRY AGAIN WHEN TOLD: when the human says something was fixed or asks you to retry, do exactly what was asked again;\nrefusals earlier in the chat may be out of date. Never swap a name, number or folder the human gave for another one\nwithout asking first. Different reports need different test names (the test folder is shared).'

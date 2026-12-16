@@ -141,13 +141,25 @@ def _same_report(a, b):
     return k(a) == k(b)
 
 
+def _entry_title(u):
+    """'share:3501_X_CO1.rdl' / 'srv:/a/b/3501_X_CO1' -> 'X_CO1'"""
+    return split_name(u.split(":", 1)[1].rsplit("/", 1)[-1].rsplit("\\", 1)[-1].removesuffix(".rdl"))[1] or ""
+
+
+def existing_versions(number, title):
+    """Live reports and share files that are another company's version of this report (same number, same title).
+    A new report that copies one of them is a COPY: it keeps the original's look (house style is advice only)."""
+    if not number:
+        return []
+    return sorted(u for u in used_numbers().get(str(number), ())
+                  if not u.startswith("reserved:") and "/AI_Test/" not in u and _same_report(_entry_title(u), title))
+
+
 def check_number(number, title):
     """A number chosen by the human: free, or used only by company variants of this same title."""
     if not re.fullmatch(r"\d{3,5}[A-Z]?", str(number or "")):
         return {"ok": False, "error": f"'{number}' is not a report number."}
-    others = sorted(u for u in used_numbers().get(str(number), ())
-                    if not _same_report(split_name(u.split(":", 1)[1].rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
-                                                   .removesuffix(".rdl"))[1] or "", title))
+    others = sorted(u for u in used_numbers().get(str(number), ()) if not _same_report(_entry_title(u), title))
     if others:
         return {"ok": False, "error": f"Number {number} is already used by another report: {others[:3]}. Ask the human for another."}
     return {"ok": True, "number": str(number)}
