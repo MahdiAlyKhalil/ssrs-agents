@@ -32,6 +32,15 @@ def test_company_variants_share_a_number_but_another_report_does_not(monkeypatch
     assert not numbering.check_number("3206", "Something Else_NORTH")["ok"]
 
 
+def test_variants_with_codes_not_in_the_company_list_still_share_a_number(monkeypatch):
+    _used(monkeypatch, {"3501": {"share:3501_Ledger Journals_ZQ2.rdl",
+                                 "lebanon:/3000_Accounting/35xx/QXM/3501_Ledger Journals_QXM"}})
+    assert numbering.check_number("3501", "Ledger Journals_NORTH")["ok"]
+    _used(monkeypatch, {"3604": {"share:3604_G L Balance _QXM.rdl", "share:3604_G L Balance _ZQ2.rdl"}})
+    assert numbering.check_number("3604", "G L Balance _SOUTH")["ok"]
+    assert not numbering.check_number("3604", "G L Detail _SOUTH")["ok"]
+
+
 def test_a_chosen_number_outside_the_folder_range_is_reserved(monkeypatch, tmp_path):
     from app import db
     _used(monkeypatch, {"3206": {"reserved:3206_Einvoice_Item_DataControl_NORTH"}})

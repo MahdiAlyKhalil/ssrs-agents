@@ -131,7 +131,13 @@ def take_number(title):
 
 def _same_report(a, b):
     """Same title (any company suffix, spaces or underscores)."""
-    k = lambda n: re.sub(r"[\s_]+", " ", split_name("0000_" + n)[1]).strip().lower()
+    def k(n):
+        _, base, comp = split_name("0000_" + n)
+        if not comp:    # a code not in the company list (e.g. one with a digit, or no share folder)
+            m = re.search(r"[\s_]+(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2,6}$", base)
+            if m:
+                base = base[:m.start()]
+        return re.sub(r"[\s_]+", " ", base).strip().lower()
     return k(a) == k(b)
 
 
