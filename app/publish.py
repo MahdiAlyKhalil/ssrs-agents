@@ -24,6 +24,13 @@ class PublishError(Exception):
     pass
 
 
+class NumberTaken(PublishError):
+    """The human's number is used by a different report: only the human may allow sharing it."""
+    def __init__(self, msg, number, title, used_by):
+        super().__init__(msg)
+        self.number, self.title, self.used_by = number, title, used_by
+
+
 def _cfg(server):
     return REPORT_SERVERS[server]
 
@@ -274,6 +281,8 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
         if given:   # the human chose the number: free, or shared only by company variants of this title
             n = numbering.check_number(given, title)
             if not n["ok"]:
+                if n.get("used_by"):
+                    raise NumberTaken(n["error"], given, title, n["used_by"])
                 raise PublishError(n["error"])
             number = given
         if final_folder:

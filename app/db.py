@@ -174,6 +174,9 @@ create table if not exists agent_notes(          -- platform facts handed to an 
   id integer primary key autoincrement, agent_id integer, text text, ts integer, delivered integer default 0);
 create table if not exists report_numbers(        -- numbers handed out by the platform: never reused
   number text primary key, name text, publication_id integer, reserved integer, folder text);
+create table if not exists number_shares(         -- a human allowed a different report to share a used number
+  id integer primary key autoincrement, number text not null, title_key text not null, title text,
+  approval_id integer, by text, created integer);
 """
 
 CHATS_SCHEMA = """

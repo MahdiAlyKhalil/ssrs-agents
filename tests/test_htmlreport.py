@@ -352,6 +352,28 @@ def test_a_refused_or_failed_classic_publish_wakes_the_manager(server, files, ag
     assert failed == orchestrator._FAILED and "FAILED" in agent[-1] and "Login failed" in agent[-1]
 
 
+def test_a_used_number_can_be_shared_only_when_the_human_approves(server, files, agent, monkeypatch):
+    from app import numbering
+    monkeypatch.setattr(numbering, "used_numbers", lambda: {"3150": {"share:3150_Branch Stock Count_WEST.rdl"}})
+    said = []
+    monkeypatch.setattr(db, "add_message", lambda aid, role, text, **k: said.append(text))
+    monkeypatch.setattr(orchestrator, "spawn", lambda coro: coro.close())
+    block = {"file": files[0], "title": TITLE, "number": "3150", "final_folder": FINAL}
+    assert run(orchestrator._publish({"id": 1}, block)) is None
+    assert "already used" in agent[-1] and said[-1].startswith("🔔 Approval #")
+    ap = db.one("select * from approvals where kind='share_number' order by id desc")
+    assert ap["status"] == "pending" and "3150" in ap["title"]
+    run(orchestrator._publish({"id": 1}, block))                 # asking again does not pile up approvals
+    assert db.one("select count(*) n from approvals where kind='share_number'")["n"] == 1 and "waiting" in agent[-1]
+    orchestrator._approval({"id": 1, "can_delegate": 1}, {"kind": "share_number", "title": "x"})   # agents can't raise it
+    assert "only the human" in said[-1] and db.one("select count(*) n from approvals where kind='share_number'")["n"] == 1
+    run(orchestrator.decide(ap["id"], True, by="human"))
+    assert numbering.check_number("3150", TITLE + "_NORTH")["ok"] and not numbering.check_number("3150", "Other Thing")["ok"]
+    monkeypatch.setattr(publish, "smoke", lambda pid, tp=None: [{"params": {}, "ok": True, "detail": "ok", "secs": 1}])
+    run(orchestrator._publish({"id": 1}, block))
+    assert "Test link:" in agent[-1]
+
+
 def test_our_own_page_checks_are_not_counted_as_test_runs(server, files, monkeypatch):
     monkeypatch.setattr(pagecheck, "run", lambda *a, **k: result())
     pid = pub(files)["publication_id"]

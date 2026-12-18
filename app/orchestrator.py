@@ -309,6 +309,8 @@ async def _publish(agent, d):
             r = await asyncio.to_thread(publish.publish_test, d.get("file", ""), d.get("title"), d.get("final_folder"),
                                         d.get("replaces"), agent["id"], d.get("server"), d.get("page"),
                                         d.get("number"), bool(d.get("export_only")))
+    except publish.NumberTaken as e:
+        return _share_number_approval(agent, e)
     except Exception as e:
         db.note(agent["id"], f"❌ Publish to test folder refused/failed: {e}")
         return _REFUSED
@@ -343,6 +345,38 @@ async def _publish(agent, d):
                          + (f"Next: {r['next']}" if r.get("next") else "Next: the human re-tests the same link.") + w
                          + _open_list(d.get("title") or (publish.get(pid) or {}).get("title")))
     return (_LOOK if publish.first_look(pid) else _HAND_OVER) if html else None
+
+
+def _share_number_approval(agent, e):
+    """Number clash on a human-chosen number: refuse, and give the HUMAN (only) a button to allow the share.
+    Agents never raise or decide this approval; approving records the exception in numbering.number_shares."""
+    from . import numbering
+    key = numbering.title_key(e.title)
+    same = [a for a in db.q("select id, status, data from approvals where kind='share_number' and status in ('pending','denied')")
+            if json.loads(a["data"] or "{}").get("number") == e.number and json.loads(a["data"] or "{}").get("key") == key]
+    pending = next((a for a in same if a["status"] == "pending"), None)
+    denied = next((a for a in same if a["status"] == "denied"), None)
+    if pending:
+        db.note(agent["id"], f"❌ Publish to test folder refused: {e}\nApproval #{pending['id']} (share the number) is already "
+                             f"waiting for the human. Do not publish again until it is decided.")
+        return None
+    if denied:
+        db.note(agent["id"], f"❌ Publish to test folder refused: {e}\nThe human already DENIED sharing number {e.number} "
+                             f"(approval #{denied['id']}). Ask the human for another number.")
+        return None
+    used = "\n".join(f"- {u.split(':', 1)[1]}" for u in e.used_by[:10])
+    summary = (f"Number **{e.number}** is already used by different report(s):\n{used}\n\n"
+               f"The team wants to publish **{e.number}_{e.title}** with the same number. Normally only versions of the same "
+               f"report (other companies) may share a number.\n\nApprove to allow this one report to share {e.number}. "
+               f"The existing reports are not touched. Deny to keep the number unique (the team then asks you for another).")
+    aid = db.x("insert into approvals(agent_id,kind,title,summary,data,created,conv_id) values(?,?,?,?,?,?,?)",
+               (agent["id"], "share_number", f"Share number {e.number} with '{e.title}'"[:200], summary,
+                json.dumps({"number": e.number, "title": e.title, "key": key}), db.now(), db.CONV.get()))
+    db.note(agent["id"], f"❌ Publish to test folder refused: {e}\nApproval #{aid} was raised so the human can allow this report "
+                         f"to share number {e.number} (only a human can). Do not publish again until they decide; if approved, "
+                         f"you are told and send the same publish block again. If they give another number, use it.")
+    db.add_message(agent["id"], "system", f"🔔 Approval #{aid} raised: share number {e.number} with '{e.title}'", notify=True)
+    return None
 
 
 def _open_list(topic):
@@ -402,6 +436,10 @@ def _prompt_change_approval(agent, d):
 
 def _approval(agent, d):
     kind = d.get("kind", "general")
+    if kind == "share_number":
+        db.add_message(agent["id"], "system", "Approval not raised: the system raises share_number itself when a publish "
+                       "is refused for a used number; only the human decides it.")
+        return
     if kind == "report_live":
         return _live_approval(agent, d)
     if kind == "prompt_change":
@@ -464,6 +502,15 @@ async def decide(approval_id, approve, note="", by=None):
                  (t["system_prompt"].rstrip() + f"\n\n# Added {stamp} (approval #{approval_id})\n" + d["append"] + "\n",
                   t["id"]))
             result = f"{t['name']}'s instructions updated."
+    elif a["kind"] == "share_number":
+        d = json.loads(a["data"] or "{}")
+        if approve:
+            from . import numbering
+            numbering.allow_share(d["number"], d["title"], approval_id, by)
+            result = (f"Number {d['number']} may now be shared by '{d['title']}'. Send the same publish block again "
+                      f"(same number and title).")
+        else:
+            result = f"Number {d['number']} stays unique: ask the human for another number."
     elif a["kind"] == "report_live":
         from . import publish
         d = json.loads(a["data"] or "{}")

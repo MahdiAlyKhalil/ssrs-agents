@@ -129,16 +129,30 @@ def take_number(title):
     return (m.group(1), title.strip()[m.end():].lstrip(" _.-")) if m else (None, title)
 
 
+def title_key(n):
+    """Title without number, company suffix, case or spacing: what company variants of one report share."""
+    _, base, comp = split_name("0000_" + (n or ""))
+    if not comp:    # a code not in the company list (e.g. one with a digit, or no share folder)
+        m = re.search(r"[\s_]+(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2,6}$", base)
+        if m:
+            base = base[:m.start()]
+    return re.sub(r"[\s_]+", " ", base).strip().lower()
+
+
 def _same_report(a, b):
     """Same title (any company suffix, spaces or underscores)."""
-    def k(n):
-        _, base, comp = split_name("0000_" + n)
-        if not comp:    # a code not in the company list (e.g. one with a digit, or no share folder)
-            m = re.search(r"[\s_]+(?=[A-Z0-9]*[A-Z])[A-Z0-9]{2,6}$", base)
-            if m:
-                base = base[:m.start()]
-        return re.sub(r"[\s_]+", " ", base).strip().lower()
-    return k(a) == k(b)
+    return title_key(a) == title_key(b)
+
+
+def share_allowed(number, title):
+    """A human approved this title sharing this number with different reports."""
+    return bool(db.one("select 1 from number_shares where number=? and title_key=?", (str(number), title_key(title))))
+
+
+def allow_share(number, title, approval_id=None, by=None):
+    if not share_allowed(number, title):
+        db.x("insert into number_shares(number,title_key,title,approval_id,by,created) values(?,?,?,?,?,?)",
+             (str(number), title_key(title), title, approval_id, by, db.now()))
 
 
 def _entry_title(u):
@@ -160,8 +174,11 @@ def check_number(number, title):
     if not re.fullmatch(r"\d{3,5}[A-Z]?", str(number or "")):
         return {"ok": False, "error": f"'{number}' is not a report number."}
     others = sorted(u for u in used_numbers().get(str(number), ()) if not _same_report(_entry_title(u), title))
+    if others and share_allowed(number, title):
+        return {"ok": True, "number": str(number), "shared_with": others[:5], "shared_by_human": True}
     if others:
-        return {"ok": False, "error": f"Number {number} is already used by another report: {others[:3]}. Ask the human for another."}
+        return {"ok": False, "used_by": others, "error": f"Number {number} is already used by another report: {others[:3]}. "
+                                                         f"Only the human can allow sharing it (or choose another number)."}
     return {"ok": True, "number": str(number)}
 
 
