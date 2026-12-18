@@ -13,7 +13,8 @@ _PART = r"(?:\[[^\]\r\n]+\]|[#\w$]+)"          # [CO$Item Budget Entry] or dbo o
 SQL_TABLE = re.compile(rf"\b(?:FROM|JOIN|APPLY)\s+({_PART}(?:\s*\.\s*{_PART}){{0,3}})", re.I)
 SQL_DECLARED = re.compile(r"@(\w+)\s+(?:as\s+)?(?:int|bigint|smallint|tinyint|bit|decimal|numeric|money|smallmoney|"
                           r"float|real|date|datetime|datetime2|smalldatetime|datetimeoffset|time|char|varchar|nchar|"
-                          r"nvarchar|text|ntext|uniqueidentifier|table|sql_variant|xml|varbinary|binary|cursor)\b", re.I)
+                          r"nvarchar|text|ntext|uniqueidentifier|table|sql_variant|xml|varbinary|binary|cursor|sysname|image|"
+                          r"rowversion|timestamp|hierarchyid|geography|geometry)\b", re.I)
 EXPR_SCOPED = re.compile(r"Fields!(\w+)\.Value\s*,\s*\"([^\"]+)\"", re.I)
 REGIONS = {"Tablix", "Chart", "Gauge", "GaugePanel", "Map", "Table", "Matrix", "List", "CustomReportItem", "DataBar",
            "Sparkline"}

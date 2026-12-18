@@ -98,3 +98,10 @@ def test_compare_reports_issues_introduced_by_the_copy(template_xml, tmp_path):
     b.write_text(mutate(template_xml, "Fields!Item_No.Value", "Fields!Item_Nope.Value"), encoding="utf-8")
     res = rdl.compare(str(a), str(b))
     assert "field-ref" in str(res)
+
+
+def test_a_sysname_variable_is_declared_not_a_missing_parameter():
+    from app import rdl
+    sql = "DECLARE @db sysname = N'NAVX'; DECLARE @ver rowversion; SELECT @db, @ver, @P_Start"
+    declared = {x.lower() for x in rdl.SQL_DECLARED.findall(sql)}
+    assert {"db", "ver"} <= declared and "p_start" not in declared
