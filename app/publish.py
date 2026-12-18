@@ -205,11 +205,11 @@ def _validate_file(file, new_report=False):
     return p, summary
 
 
-def _style_gate(p, issues=None):
+def _style_gate(p, issues=None, export_only=False):
     """House style is mandatory for NEW reports (STYLE.md). Edits to existing reports, and copies of an existing
     report for another company, only get advice: they keep the original's look unless the human asks otherwise."""
     issues = rdl.lint(str(p)) if issues is None else issues
-    style = [i["msg"] for i in issues if i["code"].startswith("style-") or i["code"] == "page-overflow"]
+    style = [i["msg"] for i in issues if i["code"].startswith("style-") or (i["code"] == "page-overflow" and not export_only)]
     if style:
         raise PublishError("House style (library/STYLE.md) not met. New reports must pass it before publishing; "
                            "start from templates/AllCompanies_Skeleton.rdl or the reference in examples/. (A copy of an "
@@ -243,7 +243,8 @@ def pick_server(server=None, replaces=None, final_folder=None):
                        f"\"server\": one of {', '.join(hits)}.")
 
 
-def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=None, server=None, page=None, number=None):
+def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=None, server=None, page=None, number=None,
+                 export_only=False):
     server = pick_server(server, replaces, final_folder)
     cfg = _cfg(server)
     tf = cfg["test_folder"]
@@ -286,14 +287,15 @@ def publish_test(file, title=None, final_folder=None, replaces=None, agent_id=No
                 number = sug["number"]
         copied = _copy_of(number, title)
         if not copied:
-            _style_gate(p)
+            _style_gate(p, export_only=export_only)
     page = _page_file(page, p) if page else None
     mapping, ds_problems = _map_datasources(server, summary)
     copy = reports.open_copy_for(p)
-    pid = db.x("""insert into publications(server,file,title,number,final_folder,replaces,status,agent_id,created,copy_id,conv_id,page_file)
-                  values(?,?,?,?,?,?,'publishing',?,?,?,?,?)""",
+    pid = db.x("""insert into publications(server,file,title,number,final_folder,replaces,status,agent_id,created,copy_id,conv_id,
+                                           page_file,export_only)
+                  values(?,?,?,?,?,?,'publishing',?,?,?,?,?,?)""",
                (server, str(p), title, number, final_folder, replaces, agent_id, db.now(), copy and copy["id"],
-                db.CONV.get(), page and str(page)))
+                db.CONV.get(), page and str(page), int(bool(export_only))))
     if replaces:
         test_name = f"{name} (TEST {pid})"
     elif number:
@@ -397,7 +399,7 @@ def update_test(pid, file, test_params=None, page=None):
         raise PublishError(f"The test copy {p['test_path']} no longer exists; publish again instead.")
     f, summary = _validate_file(file or p["file"])
     if not p["replaces"] and not _copy_of(p["number"], p["title"]):
-        _style_gate(f)
+        _style_gate(f, export_only=bool(p.get("export_only")))
     page = page or p.get("page_file")
     page = _page_file(page, f) if page else None
     mapping, problems = _map_datasources(p["server"], summary)

@@ -247,6 +247,9 @@ def lint(path_or_bytes):
         page = next((c for c in sec if _ln(c.tag) == "Page"), None)
     width = _cm(_child(root, "Width") or _child(sec, "Width"))
     pw, lm, rm = (_cm(_child(page, n)) for n in ("PageWidth", "LeftMargin", "RightMargin"))
+    if pw and pw > 406.4 + 0.01:
+        add("error", "page-too-wide", f"Page width {pw:.2f}cm is over the report server's limit of 160in (406.4cm): "
+            "the server refuses the file. Narrow the columns.")
     if width and pw and lm is not None and rm is not None and width + lm + rm > pw + 0.01:
         add("warning", "page-overflow", f"Body width {width:.2f}cm + margins {lm + rm:.2f}cm > page width {pw:.2f}cm: "
             f"pages will spill onto extra blank pages. Reduce widths to fit {pw - lm - rm:.2f}cm.")

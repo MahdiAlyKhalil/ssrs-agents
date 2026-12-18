@@ -111,7 +111,7 @@ async def route(agent_id, text, depth, from_task=False, task_id=None):
                 db.add_message(agent_id, "system", "Only the manager may publish to the test folder.")
                 continue
             wake = await _publish(agent, data)
-            if wake:          # HTML reports: the manager goes on by itself (look, fix, hand over the link)
+            if wake:          # refused/failed, or an HTML report: the manager goes on by itself
                 spawn(dispatch(agent_id, wake, depth + 1, conv=db.CONV.get()))
         elif kind == "lesson":
             for it in (data if isinstance(data, list) else [data]):
@@ -291,6 +291,10 @@ _LOOK = ("The HTML report is in test and passed the platform's checks (see the p
 _HAND_OVER = ("The polished HTML report is in test and passed the platform's checks (see the platform note). Give the human the "
               "link now: what the page answers, in one or two sentences, then the assumptions and what is still open. "
               "Do NOT raise a go-live approval yet: wait until the human has tried the page and says it is fine.")
+_REFUSED = ("The publish was refused (see the platform note just above). Read the reason, then fix it: have the team "
+            "change the file, correct the title/number/folder/server, or ask the human if only they can decide.")
+_FAILED = ("The automatic test run failed (see the platform note just above). Read the error, have the team fix the "
+           "workspace file, and publish it again with the publication_id.")
 _REPAIR = "The HTML report did not pass the platform's checks (see the platform note). Have the team fix it and publish again."
 
 
@@ -304,10 +308,10 @@ async def _publish(agent, d):
         else:
             r = await asyncio.to_thread(publish.publish_test, d.get("file", ""), d.get("title"), d.get("final_folder"),
                                         d.get("replaces"), agent["id"], d.get("server"), d.get("page"),
-                                        d.get("number"))
+                                        d.get("number"), bool(d.get("export_only")))
     except Exception as e:
         db.note(agent["id"], f"❌ Publish to test folder refused/failed: {e}")
-        return
+        return _REFUSED
     pid = r["publication_id"]
     # automatic test run of the test copy, BEFORE the human gets the link
     try:
@@ -330,7 +334,7 @@ async def _publish(agent, d):
                              f"Have the team fix the workspace file, then send a publish block with "
                              f'{{"publication_id": {pid}, "file": "...", {page_key}"test_params": [...]}} to replace the test copy '
                              f"(it is re-tested automatically). If a parameter value was missing, pass test_params.{w}")
-        return _REPAIR if html else None
+        return _REPAIR if html else _FAILED
     db.note(agent["id"], f"🚀 Publication #{pid} {'was updated' if upd else 'is on the test server'}: {r['test_path']}\n"
                          f"Test link: {r['test_link']}\n"
                          f"Automatic test run passed:\n{tested}\n"

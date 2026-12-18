@@ -57,6 +57,15 @@ def test_the_manager_is_told_to_retry_what_was_asked():
     assert p.count("Don't swap a requested") == 1 and p.count("PUBLISHING (the platform") == 1
 
 
+def test_the_team_gets_the_one_server_and_export_rules_once():
+    from app import db, seed
+    seed.seed()
+    for key in ("manager", "scout", "sql_dev", "designer", "tester"):
+        p = db.one("select system_prompt from agents where key=?", (key,))["system_prompt"]
+        assert p.count("ALL COMPANIES ON ONE SQL SERVER") == 1, key
+    assert db.one("select system_prompt from agents where key='manager'")["system_prompt"].count("EXCEL EXPORT") == 1
+
+
 def test_the_team_copies_existing_reports_as_they_are():
     from app import db, seed
     seed.seed()

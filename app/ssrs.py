@@ -1,6 +1,7 @@
 """SSRS native-mode SOAP client (ReportService2010) using this Windows account via a fixed PowerShell helper.
 Only the operations the publishing workflow needs. All writes go through publish.py, never through agents."""
 import base64
+import re
 import os
 import subprocess
 import uuid
@@ -61,12 +62,19 @@ def _call(server, op, inner):
     try:
         root = ET.fromstring(body)
     except ET.ParseError:
-        raise RSError(f"{op}: HTTP {code[0]} {body[:300].decode('utf-8', 'replace')}")
+        raise RSError(f"{op}: HTTP {code[0]} {_fault_text(body)}")
     fault = root.find(".//faultstring")
     if fault is not None:
-        msg = (fault.text or "").strip()
-        raise RSError(f"{op}: {msg.splitlines()[0] if msg else 'SOAP fault'}")
+        msg = " ".join((fault.text or "").split())
+        raise RSError(f"{op}: {msg[:2000] if msg else 'SOAP fault'}")
     return root.find(".//{%s}%sResponse" % (NS, op))
+
+
+def _fault_text(body):
+    """The whole readable error of a reply that isn't clean XML (the reason the server gives comes after 'Details:')."""
+    text = body.decode("utf-8", "replace")
+    text = re.sub(r"<[^>]+>", " ", text)
+    return " ".join(text.split())[:2000]
 
 
 def _t(el, name):

@@ -121,6 +121,26 @@ def test_a_copy_of_an_existing_report_for_another_company_keeps_its_look(server,
         new_pub(f, title="3106_Stock Count_SOUTH")
 
 
+def test_an_excel_export_report_may_be_wider_than_the_page(server, workspace, template_xml):
+    import re
+    wide = re.sub(r"(</Body>\s*)<Width>[^<]+</Width>", r"\1<Width>120cm</Width>", template_xml)
+    f = workspace / "Wide Export.rdl"
+    f.write_text(wide, encoding="utf-8")
+    with pytest.raises(PublishError, match="page width"):
+        new_pub(f, title="Wide Export")
+    r = new_pub(f, title="Wide Export", export_only=True)
+    assert db.one("select export_only from publications where id=?", (r["publication_id"],))["export_only"] == 1
+    publish.update_test(r["publication_id"], str(f))              # still advice when the test copy is fixed
+
+
+def test_a_page_over_the_servers_160_inch_limit_is_an_error(workspace, template_xml):
+    import re
+    from app import rdl
+    f = workspace / "Too Wide.rdl"
+    f.write_text(re.sub(r"<PageWidth>[^<]+</PageWidth>", "<PageWidth>410cm</PageWidth>", template_xml), encoding="utf-8")
+    assert any(i["code"] == "page-too-wide" and i["level"] == "error" for i in rdl.lint(str(f)))
+
+
 def test_bad_title_refused(server, rdl_file):
     with pytest.raises(PublishError, match="naming rules"):
         new_pub(rdl_file, title="Sales_Report_Copy")

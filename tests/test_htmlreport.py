@@ -343,6 +343,15 @@ def test_classic_publish_never_opens_a_browser(server, files, agent):
     assert "Test link:" in agent[-1] and "HTML" not in agent[-1]
 
 
+def test_a_refused_or_failed_classic_publish_wakes_the_manager(server, files, agent, monkeypatch):
+    refused = run(orchestrator._publish({"id": 1}, {"file": files[0], "title": TITLE, "final_folder": "/Nowhere/31xx_X"}))
+    assert refused == orchestrator._REFUSED and "refused" in agent[-1]
+    monkeypatch.setattr(publish, "smoke", lambda pid, tp=None: [{"params": {}, "ok": False, "detail": "Login failed",
+                                                                 "secs": 1}])
+    failed = run(orchestrator._publish({"id": 1}, {"file": files[0], "title": TITLE, "final_folder": FINAL}))
+    assert failed == orchestrator._FAILED and "FAILED" in agent[-1] and "Login failed" in agent[-1]
+
+
 def test_our_own_page_checks_are_not_counted_as_test_runs(server, files, monkeypatch):
     monkeypatch.setattr(pagecheck, "run", lambda *a, **k: result())
     pid = pub(files)["publication_id"]

@@ -50,7 +50,7 @@ TOOLS = [
     {"name": "list_report_folders",
      "description": "Deployed folders on the report server ({@RS_MAIN} by default) with report counts and number range, "
                     "e.g. /2000_Retail/21xx_Stock_Analysis/All Companies (2100-2199). Use it to pick the final folder of "
-                    "a new report.",
+                    "a new report. Give `under` (e.g. /3000_Accounting) to also see empty folders (asked live from the server).",
      "inputSchema": {"type": "object", "properties": {"under": {"type": "string", "description": "path prefix, e.g. /2000_Retail"},
                                                       "server": {"type": "string", "enum": list(REPORT_SERVERS)}}}},
     {"name": "suggest_report_number",
@@ -303,6 +303,20 @@ def call(name, a):
         for f, n in rows[:300]:
             rng = numbering.folder_range(f)
             out.append({"folder": f, "reports": n, "range": f"{rng[0]}-{rng[1]}" if rng else None})
+        under = "/" + (a.get("under") or "").strip().strip("/")
+        if under != "/":      # folders with no reports yet aren't in the index: ask the server for those
+            from app import ssrs
+            key = a.get("server") if a.get("server") in REPORT_SERVERS else PUBLISH_SERVER
+            known = {o["folder"].lower() for o in out}
+            try:
+                live = [c for c in ssrs.list_children(key, under, recursive=True) if c["type"] == "Folder"]
+            except Exception:
+                live = []
+            for c in live[:300]:
+                if c["path"].lower() not in known:
+                    rng = numbering.folder_range(c["path"])
+                    out.append({"folder": c["path"], "reports": 0, "range": f"{rng[0]}-{rng[1]}" if rng else None})
+            out.sort(key=lambda o: o["folder"].lower())
         return {"folders": out, "truncated": len(rows) > 300}
     if name == "suggest_report_number":
         from app import numbering

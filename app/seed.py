@@ -269,6 +269,21 @@ HOUSE LOOK: EVERY NEW REPORT MUST LOOK LIKE THE REFERENCE
   "Add a chart"), never from scratch, then preview the chart page.
 """
 
+ONE_SERVER_RULE = """
+ALL COMPANIES ON ONE SQL SERVER: when every company asked for lives on the same SQL server (check FullPath in
+[Company details]), build the report for THAT server: its report server, a shared data source on that SQL server,
+and each company's query run in its own database (<db>.sys.sp_executesql or <db>.dbo.[CO$Table]). List the
+companies in the report itself (a fixed VALUES list of name + local prefix, which is also the whitelist) instead of
+the company table on the other server. Never route through another server's linked server: it is slow, and the
+report server may not be able to log in to it.
+"""
+
+EXPORT_RULE = """
+EXCEL EXPORT REPORTS: when the human says a report is for Excel export (very many columns, not for print), add
+"export_only": true to its publish block; the page width is then advice, not a gate. Keep the page at most 160in
+(406.4cm) wide: the report server refuses wider pages.
+"""
+
 COPY_RULE = """
 COPIES OF EXISTING REPORTS: when the human asks to copy an existing report (e.g. the same report for another
 company), copy it as it is and change only what the request needs (company, data source, table prefixes, name).
@@ -683,6 +698,17 @@ def seed():
             if p != a["system_prompt"]:
                 db.x("update agents set system_prompt=?, session_id=null where id=?", (p, a["id"]))
         db.x("insert or replace into meta values('seed_v20','1')")
+    # v21: one-server All Companies reports, Excel export reports, act on refused/failed publishes
+    if not db.one("select v from meta where k='seed_v21'"):
+        for a in db.q("select * from agents"):
+            p = a["system_prompt"]
+            if a["key"] in ("manager", "scout", "sql_dev", "designer", "tester") and "ALL COMPANIES ON ONE SQL SERVER" not in p:
+                p += "\n" + ONE_SERVER_RULE
+            if (a["can_delegate"] or a["key"] == "designer") and "EXCEL EXPORT REPORTS" not in p:
+                p += "\n" + EXPORT_RULE
+            if p != a["system_prompt"]:
+                db.x("update agents set system_prompt=?, session_id=null where id=?", (p, a["id"]))
+        db.x("insert or replace into meta values('seed_v21','1')")
     # v19: retry what the human asked when told something was fixed (don't trust old refusals in the chat)
     if not db.one("select v from meta where k='seed_v19'"):
         rule = 'TRY AGAIN WHEN TOLD: when the human says something was fixed or asks you to retry, do exactly what was asked again;\nrefusals earlier in the chat may be out of date. Never swap a name, number or folder the human gave for another one\nwithout asking first. Different reports need different test names (the test folder is shared).'

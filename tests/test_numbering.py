@@ -135,3 +135,18 @@ def test_audit_finds_number_conflicts_and_out_of_range():
     a = numbering.audit()
     assert [c["number"] for c in a["conflicts"]] == ["3111"]
     assert [o["number"] for o in a["out_of_range"]] == ["4200"]
+
+
+def test_empty_folders_are_listed_when_looking_under_a_path(monkeypatch):
+    from app import config, mcp_tools, ssrs
+    srv = config.REPORT_SERVERS[config.PUBLISH_SERVER]["catalog_sql"]
+    deploy("3101_Sales X_NORTH", "/Acc/31xx_End/NORTH", server=srv)
+    monkeypatch.setattr(ssrs, "list_children", lambda s, p, recursive=False: [
+        {"path": "/Acc/31xx_End", "name": "31xx_End", "type": "Folder"},
+        {"path": "/Acc/31xx_End/NORTH", "name": "NORTH", "type": "Folder"},
+        {"path": "/Acc/31xx_End/SOUTH", "name": "SOUTH", "type": "Folder"},
+        {"path": "/Acc/31xx_End/NORTH/3101_Sales X_NORTH", "name": "3101_Sales X_NORTH", "type": "Report"}])
+    out = mcp_tools.call("list_report_folders", {"under": "/Acc"})
+    got = {f["folder"]: f["reports"] for f in out["folders"]}
+    assert got["/Acc/31xx_End/NORTH"] == 1 and got["/Acc/31xx_End/SOUTH"] == 0
+    assert "/Acc/31xx_End/NORTH/3101_Sales X_NORTH" not in got

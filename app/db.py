@@ -124,6 +124,7 @@ MIGRATIONS = [  # (table, column, declaration) — added if missing
     ("decisions", "conv_id", "integer"),
     ("publications", "conv_id", "integer"),
     ("agent_notes", "conv_id", "integer"),
+    ("publications", "export_only", "integer"),   # made for Excel export: page width is advice, not a gate
     ("publications", "page_file", "text"),        # HTML report: the designer's page settings (null = classic SSRS report)
     ("publications", "page_check", "text"),       # JSON: last automatic browser check {problems, warnings, shots, runs}
     ("lessons", "report", "text"),                # only for one report (number or title): given when a task mentions it
