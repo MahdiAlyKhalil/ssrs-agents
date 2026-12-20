@@ -105,3 +105,10 @@ def test_a_sysname_variable_is_declared_not_a_missing_parameter():
     sql = "DECLARE @db sysname = N'NAVX'; DECLARE @ver rowversion; SELECT @db, @ver, @P_Start"
     declared = {x.lower() for x in rdl.SQL_DECLARED.findall(sql)}
     assert {"db", "ver"} <= declared and "p_start" not in declared
+
+
+def test_a_parameter_cast_inside_a_declare_is_used_not_declared():
+    from app import rdl
+    sql = ("DECLARE @List nvarchar(max) = ',' + CAST(@P_X AS nvarchar(max)) + ','; "
+           "DECLARE @d AS date = TRY_CAST( @P_Day as date); SELECT * FROM T WHERE CHARINDEX(',' + Code + ',', @List) > 0")
+    assert rdl.declared_vars(sql) == {"list", "d"}

@@ -15,6 +15,14 @@ SQL_DECLARED = re.compile(r"@(\w+)\s+(?:as\s+)?(?:int|bigint|smallint|tinyint|bi
                           r"float|real|date|datetime|datetime2|smalldatetime|datetimeoffset|time|char|varchar|nchar|"
                           r"nvarchar|text|ntext|uniqueidentifier|table|sql_variant|xml|varbinary|binary|cursor|sysname|image|"
                           r"rowversion|timestamp|hierarchyid|geography|geometry)\b", re.I)
+_CAST_ARG = re.compile(r"\b((?:try_)?cast\s*\(\s*)@", re.I)
+
+
+def declared_vars(sql):
+    """Local variables the SQL declares. Declarations inside string literals (sp_executesql's N'@Location varchar(10)'
+    list) don't count, and neither does CAST(@P_X AS nvarchar(..)): that is a parameter being used, not declared."""
+    sql = re.sub(r"N?'(?:[^']|'')*'", "''", sql)
+    return {x.lower() for x in SQL_DECLARED.findall(_CAST_ARG.sub(r"\1#", sql))}
 EXPR_SCOPED = re.compile(r"Fields!(\w+)\.Value\s*,\s*\"([^\"]+)\"", re.I)
 REGIONS = {"Tablix", "Chart", "Gauge", "GaugePanel", "Map", "Table", "Matrix", "List", "CustomReportItem", "DataBar",
            "Sparkline"}
@@ -297,8 +305,7 @@ def lint(path_or_bytes):
             add("error", "datasource", f"DataSet '{d['name']}' uses unknown DataSource '{d['datasource']}'")
         if d["command_type"].lower() == "text":
             sql = SQL_COMMENT.sub(" ", d["command_text"])
-            # declarations inside string literals (e.g. sp_executesql's N'@Location varchar(10)' list) don't count
-            declared = {x.lower() for x in SQL_DECLARED.findall(re.sub(r"N?'(?:[^']|'')*'", "''", sql))}
+            declared = declared_vars(sql)
             used = {x.lower() for x in SQL_PARAM.findall(sql)} - declared
             used = {u for u in used if not u.startswith("@")}  # @@ROWCOUNT etc.
             mapped = {q["name"].lower() for q in d["query_params"]}
