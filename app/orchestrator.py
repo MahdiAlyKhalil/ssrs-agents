@@ -116,13 +116,16 @@ async def route(agent_id, text, depth, from_task=False, task_id=None):
         elif kind == "lesson":
             for it in (data if isinstance(data, list) else [data]):
                 if not agent["can_delegate"]:
-                    suggest_lesson(agent, it.get("text", ""), it.get("report"))
+                    suggest_lesson(agent, it.get("text", ""), it.get("report"), it)
                     continue
                 try:
                     lid = knowledge.propose(it.get("text", ""), it.get("for") or it.get("agents") or "*",
                                             it.get("tags") or "", "retro" if it.get("retro") else "agent", agent_id,
-                                            report=it.get("report"), replaces=it.get("replaces"))
-                    db.add_message(agent_id, "system", f"💡 Lesson #{lid} proposed (waiting for a human): {it.get('text')}")
+                                            report=it.get("report"), replaces=it.get("replaces"), page=it.get("page"),
+                                            section=it.get("section"), action=it.get("action"),
+                                            old_text=it.get("old_text"))
+                    where = f" for wiki {it.get('page')} → {it.get('section')}" if it.get("page") else ""
+                    db.add_message(agent_id, "system", f"💡 Lesson #{lid} proposed{where} (waiting for a human): {it.get('text')}")
                 except ValueError as e:
                     db.add_message(agent_id, "system", f"Lesson not added: {e}")
         elif kind == "approval":
@@ -133,18 +136,31 @@ async def route(agent_id, text, depth, from_task=False, task_id=None):
             _approval(agent, data)
 
 
-def suggest_lesson(agent, text, report=None):
+def suggest_lesson(agent, text, report=None, extra=None):
     """A worker's lesson goes to the manager, who proposes the few that are new and reusable (one voice, no copies)."""
+    from . import wiki
     text = (text or "").strip()
     if len(text) < 15:
         return "Lesson not passed on: too short."
+    extra = extra or {}
     near = knowledge.related(text, limit=1)
     seen = f" Similar known lesson: #{near[0]['id']} \"{near[0]['text'][:200]}\"." if near else ""
+    w = wiki.near(text, 0.35)
+    if w:
+        seen += f" The wiki already has in {w['page']} → {w['section']}: \"{w['line'][:200]}\"."
+    if extra.get("page"):
+        seen += f" Suggested place: {extra['page']} → {extra.get('section') or '?'}."
+    # the manager has no wiki tool: show it the section the lesson would go into, so a "replace" can copy its lines
+    p = wiki.page(extra.get("page") or (w and w["page"]))
+    sec = p and wiki.section(p, extra.get("section") or (w and w["section"]))
+    if sec:
+        seen += f"\nThat section ({p['slug']} → {sec['title']}) now says:\n{sec['body'].strip()[:1500]}\n"
     mid = _manager_id()
     if mid:
         db.note(mid, f"💡 {agent['name']} suggests a lesson{' for report ' + str(report) if report else ''}: {text}{seen} "
                      "At the end of this piece of work, propose it only if it is new and will help future reports "
-                     "(use \"replaces\" to improve a similar one, \"report\" if it only matters for one report).",
+                     "(give \"page\" and \"section\" of the TEAM WIKI, action \"replace\" with \"old_text\" to improve "
+                     "existing wording, \"report\" if it only matters for one report).",
                 conv=db.CONV.get())
     db.add_message(agent["id"], "system", "💡 Lesson passed to the manager, who decides whether it goes to the team.")
     return "passed to the manager, who decides whether it goes to the team"
@@ -563,7 +579,10 @@ RETRO_PROMPT = """WEEKLY RETRO (automatic). Below is this week's feedback and co
 and cheaper next week. Do NOT delegate work and do NOT redo tasks. Output only:
 1. A short summary for the human (what went well, what went wrong, the biggest token sinks).
 2. Up to 5 ```lesson``` blocks: concrete reusable rules learned from the 👎 notes, denials, failures and repeated
-   questions, each {"text": "...", "for": ["designer"], "tags": ["..."], "retro": true}. Skip anything already in TEAM KNOWLEDGE.
+   questions, each {"text": "...", "page": "<wiki page>", "section": "...", "action": "add", "retro": true}.
+   Skip anything the wiki already says (the whole wiki is at the end of the digest). Tidy the wiki too: where a section repeats
+   itself or holds outdated wording, propose ONE "replace" lesson with the merged wording ("old_text" = the exact
+   lines it replaces). For an oversized page or stale section listed below, say what you'd split or remove.
 3. At most 2 ```approval``` blocks of kind "prompt_change" ({"kind":"prompt_change","agent":"designer","title":"...",
    "append":"the new standing instruction","summary":"why, with task numbers"}) only when a lesson isn't enough
    (a workflow change). The human approves everything.
@@ -580,5 +599,7 @@ async def run_retro(by="schedule"):
         return "No manager agent."
     db.x("insert or replace into meta values('last_retro', ?)", (str(db.now()),))
     db.add_message(mgr["id"], "system", f"🔁 Weekly retro started ({by}).", conv=db.team_conv(mgr["id"]))
+    from . import wiki
+    digest += "\n\n" + wiki.full_text()            # the manager has no wiki tool: it tidies what it is shown
     spawn(dispatch(mgr["id"], RETRO_PROMPT + digest, MAX_DEPTH, conv=db.team_conv(mgr["id"])))   # depth = MAX: it can't start delegations
     return "Retro started: Marcus will post a summary, proposed lessons and instruction changes."

@@ -128,6 +128,11 @@ MIGRATIONS = [  # (table, column, declaration) — added if missing
     ("publications", "page_file", "text"),        # HTML report: the designer's page settings (null = classic SSRS report)
     ("publications", "page_check", "text"),       # JSON: last automatic browser check {problems, warnings, shots, runs}
     ("lessons", "report", "text"),                # only for one report (number or title): given when a task mentions it
+    ("lessons", "page", "text"),                  # wiki page a proposal goes to (approved -> merged, status 'merged')
+    ("lessons", "section", "text"),
+    ("lessons", "action", "text"),                # add | replace | new_section
+    ("lessons", "old_text", "text"),              # replace: the exact wording it replaces
+    ("lessons", "core", "integer default 0"),     # 1 = always in the prompt (kept small)
     ("lessons", "replaces", "integer"),           # an improved wording of this lesson; approving it retires the old one
     ("decisions", "shown", "integer"),            # when an assumption was last listed to the human in a hand-over
 ]
@@ -143,6 +148,18 @@ create table if not exists lessons(               -- team knowledge: approved le
   agent_id integer, task_id integer,
   created integer, decided integer, decided_by text, note text,
   used integer not null default 0);               -- how many runs it was handed to
+create table if not exists wiki_pages(            -- team wiki (app/wiki.py): approved lessons are merged into sections
+  id integer primary key autoincrement, slug text unique, title text not null, summary text not null default '',
+  agents text not null default '*', position integer not null default 0, created integer);
+create table if not exists wiki_sections(
+  id integer primary key autoincrement, page_id integer not null, title text not null, body text not null default '',
+  keywords text not null default '',              -- comma-separated: a task that mentions one gets a pointer here
+  position integer not null default 0, reads integer not null default 0, last_read integer,
+  updated integer, updated_by text);
+create table if not exists wiki_history(          -- every change keeps the text before it (undo, audit)
+  id integer primary key autoincrement, section_id integer, page_id integer, title text, before text, after text,
+  by text, ts integer, lesson_id integer, note text, old_title text, old_keywords text);
+create index if not exists wiki_history_section on wiki_history(section_id);
 """
 
 DECISIONS_SCHEMA = """
@@ -221,12 +238,12 @@ def one(sql, args=()):
     return r[0] if r else None
 
 
-def x(sql, args=()):
+def x(sql, args=(), rowcount=False):
     c = conn()
     try:
         cur = c.execute(sql, args)
         c.commit()
-        return cur.lastrowid
+        return cur.rowcount if rowcount else cur.lastrowid
     finally:
         c.close()
 

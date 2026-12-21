@@ -1,4 +1,6 @@
 import asyncio
+import difflib
+import html
 import json
 import re
 import time
@@ -12,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, chats, db, decisions, index, knowledge, markdown, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, uploads, usage
+from . import auth, chats, db, decisions, index, knowledge, markdown, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, uploads, usage, wiki
 from .config import (SSRS_ROOT, HOST, PORT, MAX_PARALLEL, WATCH_EVERY, REPORT_SERVERS, PUBLISH_SERVER, RETRO_DAYS,
                      CONDENSE_AT, LIBRARY, LIBRARY_SRC, LIBRARY_LOCAL, SQL_SERVERS, SITE)
 
@@ -897,36 +899,68 @@ def numbering_page(request: Request, show: str = "conflicts", folder: str = "", 
 
 # ---------- team knowledge / scorecard ----------
 @app.get("/knowledge", response_class=HTMLResponse)
-def knowledge_page(request: Request, show: str = "", msg: str = "", error: str = ""):
+def knowledge_page(request: Request, show: str = "", page: str = "", msg: str = "", error: str = ""):
     counts = {r["status"]: r["n"] for r in db.q("select status, count(*) n from lessons group by status")}
-    show = show or ("proposed" if counts.get("proposed") else "active")
-    rows = db.q("""select l.*, a.name aname, a.emoji from lessons l left join agents a on a.id=l.agent_id
-                   where l.status=? order by l.id desc limit 300""", (show,))
+    show = show or ("proposed" if counts.get("proposed") else "wiki")
+    rows, pg, secs = [], None, []
+    if show == "wiki":
+        pg = wiki.page(page) if page else (wiki.pages() or [None])[0]
+        secs = wiki.sections(pg["id"]) if pg else []
+    else:
+        rows = db.q("""select l.*, a.name aname, a.emoji from lessons l left join agents a on a.id=l.agent_id
+                       where l.status=? order by coalesce(l.core,0) desc, l.id desc limit 300""", (show,))
+        for r in rows:
+            if r["status"] == "proposed" and r["page"]:
+                pv = wiki.preview(r)
+                r["preview"] = pv
+                if not pv.get("error"):
+                    r["diff"] = [(ln[0], ln[2:]) for ln in difflib.ndiff(pv["before"].splitlines(), pv["after"].splitlines())
+                                 if ln[0] in " +-"]
     return render(request, "knowledge.html", rows=rows, show=show, counts=counts, msg=msg, error=error,
                   keys=[a["key"] for a in db.q("select key from agents where enabled=1 order by id")],
-                  lib=knowledge.library_files())
+                  lib=knowledge.library_files(), pages=wiki.pages(), pg=pg, secs=secs, stats=wiki.stats(),
+                  big={b["page"]: b["chars"] for b in wiki.oversize()}, stale={s["id"] for s in wiki.stale()},
+                  gone=wiki.deleted(pg["id"]) if pg else [])
+
+
+def _kback(msg="", error="", **kw):
+    q = "&".join(f"{k}={quote(str(v))}" for k, v in kw.items() if v)
+    return RedirectResponse(f"/knowledge?{q}&msg={quote(msg)}&error={quote(error)}", status_code=303)
 
 
 @app.post("/knowledge/new")
 def knowledge_new(request: Request, text: str = Form(...), agents: str = Form("*"), tags: str = Form(""),
-                  kind: str = Form("rule")):
+                  kind: str = Form("rule"), page: str = Form(""), section: str = Form(""), core: str = Form(""),
+                  report: str = Form("")):
     try:
-        lid = knowledge.propose(text, agents, tags, "human", status="active", by=uname(request), kind=kind)
-        return RedirectResponse(f"/knowledge?show=active&msg={quote(f'Lesson #{lid} added and active.')}", status_code=303)
+        new_sec = bool(page and section and not wiki.section(wiki.page(page) or {"id": 0}, section, exact=True))
+        lid = knowledge.propose(text, agents, tags, "human", status="active", by=uname(request), kind=kind,
+                                page=page or None, section=section or None, report=report or None,
+                                action="new_section" if new_sec else "add", core=bool(core) or not (page or report))
+        where = f"merged into the wiki ({page} → {section})" if page and not core else "added and active"
+        return _kback(f"Lesson #{lid} {where}.", show="wiki" if page and not core else "active", page=page)
     except ValueError as e:
-        return RedirectResponse(f"/knowledge?error={quote(str(e))}", status_code=303)
+        return _kback(error=str(e), show="wiki" if page else "active", page=page)
 
 
 @app.post("/knowledge/{lid}/decide")
 def knowledge_decide(request: Request, lid: int, decision: str = Form(...), text: str = Form(""),
-                     agents: str = Form(""), note: str = Form(""), report: str = Form(None)):
+                     agents: str = Form(""), note: str = Form(""), report: str = Form(None), page: str = Form(None),
+                     section: str = Form(""), action: str = Form("add"), old_text: str = Form("")):
     if report is not None:
         db.x("update lessons set report=? where id=?", (report.strip()[:80] or None, lid))
-    r = knowledge.decide(lid, decision == "approve", uname(request), text or None, agents or None, note)
+    target = (page, section, action, old_text) if page is not None else None
+    try:
+        r = knowledge.decide(lid, decision in ("approve", "core"), uname(request), text or None, agents or None, note,
+                             core=True if decision == "core" else (False if decision == "approve" else None), target=target,
+                             need_place=decision == "approve")
+    except ValueError as e:
+        return _kback(error=f"Lesson #{lid} not merged: {e}", show="proposed")
     if r and r["agent_id"]:
-        db.note(r["agent_id"], f"💡 Lesson #{lid} {'APPROVED: the team now gets it in every run' if decision == 'approve' else 'rejected'}"
-                               f" by {uname(request)}.{(' Note: ' + note) if note else ''}")
-    return RedirectResponse("/knowledge?show=proposed", status_code=303)
+        said = {"merged": f"APPROVED and merged into the wiki ({r.get('where')})",
+                "active": "APPROVED: the team now gets it in every run", "rejected": "rejected"}.get(r["status"], r["status"])
+        db.note(r["agent_id"], f"💡 Lesson #{lid} {said} by {uname(request)}.{(' Note: ' + note) if note else ''}")
+    return _kback(f"Lesson #{lid}: {r['status'] if r else 'not found'}.", show="proposed")
 
 
 @app.post("/knowledge/{lid}/status")
@@ -941,6 +975,66 @@ def knowledge_status(request: Request, lid: int, status: str = Form(...), text: 
             db.x("update lessons set agents=? where id=?", (knowledge._agents_csv(agents), lid))
         knowledge.set_status(lid, status, uname(request))
     return RedirectResponse(f"/knowledge?show={'retired' if status == 'retired' else 'active'}", status_code=303)
+
+
+@app.post("/knowledge/wiki/section/{sid}")
+def wiki_section_save(request: Request, sid: int, body: str = Form(""), title: str = Form(""), keywords: str = Form(""),
+                      do: str = Form("save")):
+    s = db.one("select s.*, p.slug from wiki_sections s join wiki_pages p on p.id=s.page_id where s.id=?", (sid,))
+    if not s:
+        return _kback(error="No such section.", show="wiki")
+    try:
+        if do == "delete":
+            wiki.delete_section(sid, uname(request))
+            return _kback(f"Section '{s['title']}' deleted (kept in history).", show="wiki", page=s["slug"])
+        if do == "undo":
+            h = wiki.undo(sid, uname(request))
+            back = f" Lesson #{h['lesson_id']} is a proposal again." if h["lesson_id"] else ""
+            return _kback(f"Change #{h['id']} to '{s['title']}' undone.{back}", show="wiki", page=s["slug"])
+        wiki.edit_section(sid, body, title, keywords, uname(request), note="edited on the Knowledge page")
+        return _kback(f"Section '{title or s['title']}' saved.", show="wiki", page=s["slug"])
+    except ValueError as e:
+        return _kback(error=str(e), show="wiki", page=s["slug"])
+
+
+@app.post("/knowledge/wiki/restore/{hid}")
+def wiki_section_restore(request: Request, hid: int):
+    try:
+        sid, slug = wiki.restore(hid, uname(request))
+        return _kback("Section restored.", show="wiki", page=slug)
+    except ValueError as e:
+        return _kback(error=str(e), show="wiki")
+
+
+@app.post("/knowledge/wiki/new-section")
+def wiki_section_new(request: Request, page: str = Form(...), title: str = Form(...), body: str = Form(""),
+                     keywords: str = Form("")):
+    try:
+        wiki.add_section(page, title, body, keywords, uname(request), note="added on the Knowledge page")
+        return _kback(f"Section '{title}' added.", show="wiki", page=page)
+    except ValueError as e:
+        return _kback(error=str(e), show="wiki", page=page)
+
+
+@app.post("/knowledge/wiki/new-page")
+def wiki_page_new(request: Request, title: str = Form(...), summary: str = Form(""), agents: str = Form("*")):
+    try:
+        pid = wiki.create_page(title, title, summary, knowledge._agents_csv(agents), by=uname(request))
+        return _kback(f"Page '{title}' created.", show="wiki", page=wiki.page(pid)["slug"])
+    except ValueError as e:
+        return _kback(error=str(e), show="wiki")
+
+
+@app.get("/knowledge/wiki/section/{sid}/history", response_class=HTMLResponse)
+def wiki_section_history(request: Request, sid: int):
+    rows = wiki.history(sid)
+    out = []
+    for h in rows:
+        d = "\n".join(ln for ln in difflib.ndiff((h["before"] or "").splitlines(), (h["after"] or "").splitlines())
+                      if ln[0] in "+-")
+        out.append(f"<div class='role'>{html.escape(time.strftime('%d %b %Y %H:%M', time.localtime(h['ts'])))} · "
+                   f"{html.escape(h['by'] or '?')} · {html.escape(h['note'] or '')}</div><pre class='diff'>{html.escape(d) or '(no text change)'}</pre>")
+    return HTMLResponse("".join(out) or "<div class='role'>No changes yet.</div>")
 
 
 @app.get("/scorecard", response_class=HTMLResponse)

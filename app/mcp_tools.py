@@ -97,11 +97,19 @@ TOOLS = [
          "file_name": {"type": "string", "description": "e.g. 'Stock Ageing by Location.rdl'"}},
          "required": ["template", "file_name"]}},
     {"name": "search_knowledge",
-     "description": "Search the team's approved lessons (data quirks, business rules, preferences, house patterns, past "
-                    "corrections) and the humans' earlier decisions (answered questions, confirmed or rejected "
-                    "assumptions, each scoped to a topic). Use it before assuming or asking anything. "
-                    "Your instructions already list the lessons for your role; use this for anything not listed.",
+     "description": "Search the team wiki (data quirks, business rules, SQL patterns, house rules, past corrections), "
+                    "the core lessons and the humans' earlier decisions (answered questions, confirmed or rejected "
+                    "assumptions, each scoped to a topic). Use it before assuming or asking anything. Wiki hits show "
+                    "page and section: read them in full with read_wiki.",
      "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}},
+    {"name": "read_wiki",
+     "description": "Read the team wiki: one section (page + section) or a whole page (page only). Your instructions "
+                    "list the pages and their sections (TEAM WIKI) and point to the ones related to the task. Read "
+                    "the sections a task touches BEFORE working on it; they hold what the team already learned.",
+     "inputSchema": {"type": "object", "properties": {
+         "page": {"type": "string", "description": "page slug from the TEAM WIKI index, e.g. sql-performance"},
+         "section": {"type": "string", "description": "section title (optional: omit to read the whole page)"}},
+         "required": ["page"]}},
     {"name": "propose_lesson",
      "description": "Propose a REUSABLE lesson for the team knowledge (a human approves it first). Only for things that "
                     "will save time or prevent a mistake next time: a data quirk, the right table/filter, a business "
@@ -113,7 +121,13 @@ TOOLS = [
                         "description": "agent keys it applies to (manager, scout, sql_dev, designer, tester, analyst) or ['*']"},
          "tags": {"type": "array", "items": {"type": "string"}},
          "report": {"type": "string", "description": "only when it matters for ONE report: its number or title"},
-         "replaces": {"type": "integer", "description": "id of a lesson this improves (it is retired once yours is approved)"}},
+         "replaces": {"type": "integer", "description": "id of a core lesson or report note this improves"},
+         "page": {"type": "string", "description": "wiki page it belongs to (slug from TEAM WIKI). Every general "
+                                                   "lesson goes to a page; only one-report notes use 'report' instead"},
+         "section": {"type": "string", "description": "section title on that page (a new title with action new_section)"},
+         "action": {"type": "string", "enum": ["add", "replace", "new_section"],
+                    "description": "add a line (default), replace outdated wording, or start a new section"},
+         "old_text": {"type": "string", "description": "replace only: the exact wording being replaced (copy it from read_wiki)"}},
          "required": ["text"]}},
     {"name": "preview_report",
      "description": "SEE a report: renders one page of a publication's TEST copy on the report server as a PNG in "
@@ -346,7 +360,12 @@ def call(name, a):
     if name == "search_knowledge":
         from app import knowledge
         from app import decisions
-        return {"lessons": knowledge.search(a["query"]), "human_decisions": decisions.search(a["query"])}
+        from app import wiki
+        return {"wiki": wiki.search(a["query"]), "lessons": knowledge.search(a["query"]),
+                "human_decisions": decisions.search(a["query"])}
+    if name == "read_wiki":
+        from app import wiki
+        return wiki.read(a["page"], a.get("section"))
     if name == "propose_lesson":
         from app import db, knowledge
         key = os.environ.get("AGENT_KEY")
@@ -354,9 +373,11 @@ def call(name, a):
         if ag and not ag["can_delegate"]:
             from app import orchestrator
             db.CONV.set(int(os.environ.get("AGENT_CONV") or 0) or None)
-            return {"status": orchestrator.suggest_lesson(ag, a["text"], a.get("report"))}
+            return {"status": orchestrator.suggest_lesson(ag, a["text"], a.get("report"), a)}
         lid = knowledge.propose(a["text"], a.get("for_agents") or "*", a.get("tags") or "", "agent",
-                                ag["id"] if ag else None, report=a.get("report"), replaces=a.get("replaces"))
+                                ag["id"] if ag else None, report=a.get("report"), replaces=a.get("replaces"),
+                                page=a.get("page"), section=a.get("section"), action=a.get("action"),
+                                old_text=a.get("old_text"))
         if ag:
             db.add_message(ag["id"], "system", f"💡 Lesson #{lid} proposed (waiting for a human): {a['text']}",
                            conv=int(os.environ.get("AGENT_CONV") or 0) or None)

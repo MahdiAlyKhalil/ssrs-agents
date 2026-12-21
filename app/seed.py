@@ -162,25 +162,35 @@ working files in the workspace. You never edit reports.
 
 LEARNING_TEXT = """
 WORKING EFFICIENTLY (tokens come out of the team's shared subscription limit, and every step re-reads your whole context)
-- Read TEAM KNOWLEDGE (end of these instructions) and call search_knowledge BEFORE you research. Never rediscover a known pattern.
+- Read TEAM KNOWLEDGE (end of these instructions): the core rules, then the TEAM WIKI sections the task touches
+  (read_wiki; the related ones are named for you). Call search_knowledge BEFORE you research. Never rediscover a known pattern.
 - Start new reports from the library (list_library): RECIPES.md, templates/AllCompanies_Skeleton.rdl,
   snippets/all_companies.sql. Don't copy from old reports.
 - Never Read a whole RDL. Use rdl_outline, then rdl_dataset or rdl_find, then Read(offset, limit). Reads of big RDLs are blocked.
 - Keep tool results small: TOP and aggregates in SQL, limits on searches. Stop as soon as you can answer.
 - Final answer: lead with the result, use tables over prose, and don't repeat the brief.
 - When you learn something REUSABLE (a data quirk, the right table or filter, a business rule, a human's correction),
-  put it in a ```lesson``` block: {"text": "...", "for": ["sql_dev"], "tags": ["sales"]} (+ "report": "2401" when it
-  only matters for one report). The manager decides whether it goes to the team; a human approves it. One-off facts: no.
+  put it in a ```lesson``` block: {"text": "...", "page": "<wiki page>", "section": "<section>"} (or "report": "2401"
+  when it only matters for one report). The manager decides whether it goes to the team; a human approves it. One-off facts: no.
 """
 
 LESSON_TEXT = """
 TEAM KNOWLEDGE (you alone propose lessons; the workers' suggestions reach you as notes)
 - At the end of a piece of work, propose at most 2 lessons, and only what will make the NEXT report better or faster.
-  Call search_knowledge first. Improve an existing lesson with "replaces": <id> instead of adding a near copy.
+  Check the TEAM WIKI first (the sections for the task are in your instructions; a suggestion note shows the section
+  it targets). Every general lesson goes INTO the TEAM WIKI: give "page" and "section" (from the index), and
+  "action": "add" (a new line, default), "replace" (better wording; "old_text" = the whole line(s) replaced, copied
+  from the section text you were shown) or "new_section". Never add a near copy of what a section already says.
 - A fact about one report only (its test parameters, one odd column) gets "report": "<number or title>": the team then
   gets it only when a task mentions that report.
 - Assumptions are not lessons. Hand-overs list only new or risky assumptions; don't repeat ones the human has seen.
 """
+
+WIKI_LINES = [('- Read TEAM KNOWLEDGE (end of these instructions) and call search_knowledge BEFORE you research. Never rediscover a known pattern.', '- Read TEAM KNOWLEDGE (end of these instructions): the core rules, then the TEAM WIKI sections the task touches\n  (read_wiki; the related ones are named for you). Call search_knowledge BEFORE you research. Never rediscover a known pattern.'),
+              ('  put it in a ```lesson``` block: {"text": "...", "for": ["sql_dev"], "tags": ["sales"]} (+ "report": "2401" when it\n  only matters for one report). The manager decides whether it goes to the team; a human approves it. One-off facts: no.',
+               '  put it in a ```lesson``` block: {"text": "...", "page": "<wiki page>", "section": "<section>"} (or "report": "2401"\n  when it only matters for one report). The manager decides whether it goes to the team; a human approves it. One-off facts: no.'),
+              ('  Call search_knowledge first. Improve an existing lesson with "replaces": <id> instead of adding a near copy.',
+               '  Check the TEAM WIKI first (the sections for the task are in your instructions; a suggestion note shows the section\n  it targets). Every general lesson goes INTO the TEAM WIKI: give "page" and "section" (from the index), and\n  "action": "add" (a new line, default), "replace" (better wording; "old_text" = the whole line(s) replaced, copied\n  from the section text you were shown) or "new_section". Never add a near copy of what a section already says.')]
 
 MANAGER_LEARNING = """
 DELEGATING EFFICIENTLY
@@ -709,6 +719,15 @@ def seed():
             if p != a["system_prompt"]:
                 db.x("update agents set system_prompt=?, session_id=null where id=?", (p, a["id"]))
         db.x("insert or replace into meta values('seed_v21','1')")
+    # v22: team wiki: lessons are merged into wiki pages; agents read sections on demand (app/wiki.py)
+    if not db.one("select v from meta where k='seed_v22'"):
+        for a in db.q("select * from agents"):
+            p = a["system_prompt"]
+            for o, n in WIKI_LINES:
+                p = p.replace(o, n)
+            if p != a["system_prompt"]:
+                db.x("update agents set system_prompt=?, session_id=null where id=?", (p, a["id"]))
+        db.x("insert or replace into meta values('seed_v22','1')")
     # v19: retry what the human asked when told something was fixed (don't trust old refusals in the chat)
     if not db.one("select v from meta where k='seed_v19'"):
         rule = 'TRY AGAIN WHEN TOLD: when the human says something was fixed or asks you to retry, do exactly what was asked again;\nrefusals earlier in the chat may be out of date. Never swap a name, number or folder the human gave for another one\nwithout asking first. Different reports need different test names (the test folder is shared).'

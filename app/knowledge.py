@@ -1,10 +1,11 @@
-"""Team knowledge: lessons the agents (or humans) propose, a human approves, and the platform hands to the agents
-in every run. Plus the scorecard numbers and the weekly retro digest that drive improvement over time."""
+"""Team knowledge: lessons the agents (or humans) propose and a human approves. An approved lesson aimed at a wiki
+page is MERGED into it (app/wiki.py, status 'merged'); agents get the wiki index and read sections on demand. Only
+CORE lessons (always needed, kept small) and one-report notes are handed to the agents in every run. Plus the scorecard numbers and the weekly retro digest that drive improvement over time."""
 import difflib
 import re
 import time
 
-from . import db
+from . import db, wiki
 from .config import KNOWLEDGE_CHARS, LIBRARY
 
 MAX_LESSON = 600
@@ -62,8 +63,14 @@ KINDS = ("rule", "preference", "decision")   # business/house rule | a human's p
 
 
 def propose(text, agents="*", tags="", source="agent", agent_id=None, task_id=None, status="proposed", by=None,
-            kind="rule", report=None, replaces=None):
-    text = (text or "").strip()
+            kind="rule", report=None, replaces=None, page=None, section=None, action=None, old_text=None, core=False):
+    text = wiki._nl(text).strip()
+    old_text = wiki._nl(old_text).strip() or None
+    page = (str(page).strip() or None) if page else None
+    if page and not core:
+        action = action or "add"
+        p, s = wiki.check(page, section, action, text, old_text)    # raises at once if it can't be merged
+        page, section = p["slug"], (s["title"] if s else (section or "").strip())   # the section it resolved to
     if len(text) < 15:
         raise ValueError("lesson too short (one concrete, reusable sentence or two)")
     if len(text) > MAX_LESSON:
@@ -76,6 +83,12 @@ def propose(text, agents="*", tags="", source="agent", agent_id=None, task_id=No
     dup = similar(text)
     if dup and dup["id"] != replaces:
         raise ValueError(f"already known as lesson #{dup['id']} ({dup['status']})")
+    if source not in ("human", "seed") and action != "replace":
+        w = wiki.near(text, SAME)
+        if w:
+            raise ValueError(f"the wiki already says this in {w['page']} → {w['section']}: \"{w['line'][:300]}\". If yours "
+                             f"adds something, propose it with action \"replace\" and that line as \"old_text\"; "
+                             f"otherwise drop it.")
     if source not in ("human", "seed"):
         near = [r for r in related(text, skip=replaces, limit=1) if overlap(text, r["text"]) >= SAME]
         if near:
@@ -93,11 +106,16 @@ def propose(text, agents="*", tags="", source="agent", agent_id=None, task_id=No
         tags = ",".join(tags)
     kind = kind if kind in KINDS else "rule"
     report = (str(report).strip()[:80] or None) if report else None
-    lid = db.x("""insert into lessons(text,agents,tags,status,source,agent_id,task_id,created,decided,decided_by,kind,report,replaces)
-                  values(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+    lid = db.x("""insert into lessons(text,agents,tags,status,source,agent_id,task_id,created,decided,decided_by,kind,report,replaces,
+                                      page,section,action,old_text,core)
+                  values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                (text, _agents_csv(agents), str(tags or "")[:120], status, source, agent_id, task_id, db.now(),
-                db.now() if status == "active" else None, by, kind, report, replaces))
+                db.now() if status == "active" else None, by, kind, report, replaces,
+                page, section, action if page else None, old_text if page else None, int(bool(core))))
     if status == "active":
+        if page and not core:          # a human adding it directly: straight into the wiki
+            wiki.apply(db.one("select * from lessons where id=?", (lid,)), by)
+            db.x("update lessons set status='merged' where id=?", (lid,))
         _retire_replaced(lid, by)
     return lid
 
@@ -109,19 +127,48 @@ def _retire_replaced(lid, by):
              (db.now(), by, f"Replaced by #{lid}.", r["replaces"]))
 
 
-def decide(lid, approve, by, text=None, agents=None, note=""):
+def decide(lid, approve, by, text=None, agents=None, note="", core=None, target=None, need_place=False):
+    """Approve or reject a proposal. Approved + aimed at a wiki page (and not core) -> merged into that section.
+    target: optional (page, section, action, old_text) the human corrected. Raises ValueError if the merge can't apply.
+    need_place: an approval must say where it goes (a wiki page, one report, or core), so the prompt doesn't grow.
+    Only a 'proposed' lesson is decided: a second click (or a resubmitted form) changes nothing."""
     r = db.one("select * from lessons where id=?", (lid,))
     if not r:
         return None
+    if r["status"] != "proposed":
+        r["where"] = None
+        return r
     if text is not None and text.strip():
         db.x("update lessons set text=? where id=?", (text.strip()[:MAX_LESSON * 2], lid))
     if agents is not None:
         db.x("update lessons set agents=? where id=?", (_agents_csv(agents), lid))
-    db.x("update lessons set status=?, decided=?, decided_by=?, note=? where id=?",
-         ("active" if approve else "rejected", db.now(), by, note, lid))
+    if target is not None:
+        pg, sec, act, old = target
+        db.x("update lessons set page=?, section=?, action=?, old_text=? where id=?",
+             ((pg or "").strip() or None, (sec or "").strip() or None, act or "add", wiki._nl(old).strip() or None, lid))
+    if core is not None:
+        db.x("update lessons set core=? where id=?", (int(bool(core)), lid))
+    r = db.one("select * from lessons where id=?", (lid,))
+    status = "active" if approve else "rejected"
+    if approve and need_place and not (r["page"] or r["core"] or r["report"]):
+        raise ValueError("say where it goes: a wiki page and section, a report, or Make core")
+    # claim it first, so two approvals at once can't merge the same line twice
+    if not db.x("update lessons set status='deciding' where id=? and status='proposed'", (lid,), rowcount=True):
+        r["where"] = None
+        return r
+    if approve and r["page"] and not r["core"]:
+        try:
+            r["where"] = wiki.apply(r, by)
+        except Exception:
+            db.x("update lessons set status='proposed' where id=?", (lid,))
+            raise
+        status = "merged"
+    db.x("update lessons set status=?, decided=?, decided_by=?, note=? where id=?", (status, db.now(), by, note, lid))
     if approve:
         _retire_replaced(lid, by)
-    return db.one("select * from lessons where id=?", (lid,))
+    out = db.one("select * from lessons where id=?", (lid,))
+    out["where"] = r.get("where")
+    return out
 
 
 def set_status(lid, status, by):
@@ -129,8 +176,10 @@ def set_status(lid, status, by):
 
 
 def for_agent(key):
+    """Active lessons handed to this agent: core first, then the humans' own, then the newest (so a full block drops
+    the oldest agent lessons, never the latest corrections)."""
     return db.q("""select * from lessons where status='active' and (agents='*' or ','||agents||',' like ?)
-                   order by (source='seed') desc, id""", (f"%,{key},%",))
+                   order by coalesce(core,0) desc, (source in ('human','seed')) desc, id desc""", (f"%,{key},%",))
 
 
 def mentions(report, context):
@@ -145,8 +194,10 @@ def block(key, context=""):
     """The 'team knowledge' section appended to an agent's instructions for one run. Lessons for one report only come
     along when the task mentions that report."""
     rows = [r for r in for_agent(key) if not r.get("report") or mentions(r["report"], context)]
+    a = db.one("select tools from agents where key=?", (key,))
+    index = wiki.index_text(key, context, can_read=not a or "ReportIndex" in (a["tools"] or ""))
     if not rows:
-        return ""
+        return index
     out, size, used = [], 0, []
     for r in rows:
         kind = r.get("kind") or "rule"
@@ -161,7 +212,7 @@ def block(key, context=""):
     if used:
         db.x(f"update lessons set used=used+1 where id in ({','.join(map(str, used))})")
     return ("\n\n# TEAM KNOWLEDGE (approved by the humans; follow it, it overrides older habits)\n"
-            + "\n".join(out) + "\n")
+            + "\n".join(out) + "\n" + index)
 
 
 def search(query, limit=10):
@@ -333,4 +384,7 @@ def retro_digest(days=7):
     prop = db.q("select id, text from lessons where status='proposed'")
     if prop:
         parts.append("Lessons still waiting for the human: " + ", ".join(f"#{r['id']}" for r in prop))
+    up = wiki.upkeep_text()
+    if up:
+        parts.append(up)
     return "\n\n".join(parts)
