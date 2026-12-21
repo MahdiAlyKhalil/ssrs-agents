@@ -110,7 +110,12 @@ Admins can add more agents from the UI.
   - **Balanced:** resolves routine decisions independently. Medium-risk choices are decided only when a precedent settles them (an existing report, a lesson or an earlier decision); otherwise the team asks.
   - **Autonomous:** delivers a tested draft with minimal interruptions.
   - In every mode, low-risk gaps are decided by the team, high-risk ones are always asked, and the publishing approvals are unchanged.
-- **Team learning:** agents propose lessons and a human approves them. Approved lessons are injected into future runs, and a weekly retro proposes instruction changes.
+- **Team wiki (knowledge):** the team's knowledge is organised as wiki pages and sections, stored in the database (site-specific, never in the repo).
+  - Agents receive a short index plus pointers to the sections related to their task, and read sections on demand (`read_wiki`, `search_knowledge`), so prompts stay the same size as knowledge grows. Agents without tools receive the relevant sections inline.
+  - Only a few **core** rules and **report notes** (given when a task mentions that report) are always injected.
+  - The manager proposes lessons aimed at a page and section (`add`, `replace` whole lines, or `new_section`). A human approves each one on the Knowledge page with a before/after preview, and it is merged into the section.
+  - Every change is kept in history. Undo steps back one change at a time (an undone merge returns the lesson to the queue), and deleted sections can be restored.
+  - Read counts flag sections nobody uses, and oversized pages are flagged; the weekly retro receives the whole wiki and proposes tidy-ups and instruction changes.
 - **Scorecard:** tokens, time, ratings and approvals per week and per agent.
 
 ## How a new report flows
@@ -157,7 +162,7 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `MAX_DEPTH` | 7 | auto manager↔agent hops per message |
 | `RUN_TIMEOUT` | 900 | seconds per agent run |
 | `CONDENSE_AT` | 60000 | chat tokens before a handover summary |
-| `KNOWLEDGE_CHARS` | 9000 | lesson text injected per agent |
+| `KNOWLEDGE_CHARS` | 9000 | cap on the core rules and report notes injected per agent (the wiki itself is read on demand) |
 | `BIG_RDL` | 40000 | RDL bytes above which whole-file reads are blocked |
 | `RETRO_DAYS` | 7 | weekly retro (0 = off) |
 | `AUTONOMY` | autonomous | default autonomy mode for users who haven't chosen one (consultative / balanced / autonomous) |
@@ -183,7 +188,8 @@ The rendered library (tokens filled in) is written to `data/library` on every st
 | `app/rdl.py`, `app/rdlparts.py` | RDL validator and targeted RDL readers |
 | `app/sqldata.py` | Read-only SQL gateway |
 | `app/index.py`, `app/usage.py` | Report index and usage analytics |
-| `app/knowledge.py` | Lessons (rules, preferences, decisions) and library |
+| `app/knowledge.py` | Lesson proposals and approvals, core rules, report notes, and the knowledge block given to each agent |
+| `app/wiki.py` | Team wiki: pages, sections, search, pointers, merge of approved lessons, history, undo and restore |
 | `app/decisions.py` | Assumptions, questions for the human, and recorded human decisions |
 | `app/numbering.py` | Report numbering and naming rules |
 | `app/seed.py` | Default agents and their instructions |
