@@ -8,6 +8,8 @@ You talk to one manager agent in plain English ("we need a stock ageing report b
 
 It runs entirely on a Claude subscription through the headless Claude Code CLI (`claude -p`), with no API billing. Everything sits on one Windows server: FastAPI, HTMX and SQLite, no build step and no external services.
 
+![The team office on the dashboard: each desk shows what that agent is doing](docs/screenshot-office.png)
+
 | Chat with the manager agent | Approvals inbox |
 |---|---|
 | ![Chat with Marcus, the manager agent](docs/screenshot-chat.png) | ![Approvals inbox](docs/screenshot-approvals.png) |
