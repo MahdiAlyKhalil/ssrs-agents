@@ -1,23 +1,16 @@
 {% extends "base.html" %}{% block body %}
 <h2>Team overview</h2>
 <div class="sub">Talk to <b><a href="/chat">Marcus</a></b> (manager), who assigns work to the rest. Runs on your Claude subscription — no API billing.</div>
-<div class="grid" style="margin-bottom:18px">
+<div class="grid" id="figures" style="margin-bottom:18px" hx-get="/dashboard" hx-select="#figures>*" hx-trigger="office-changed from:body" hx-swap="innerHTML">
   <div class="card"><div class="role">Tokens today (in+cache write / out)</div><div class="big">{{ usage.inp|k }} / {{ usage.outp|k }}</div><div class="role">{{ usage.runs }} runs · {{ usage.cr|k }} cache-read</div></div>
   <a class="card" href="/approvals" style="color:inherit"><div class="role">Waiting for you</div><div class="big">{{ pending }}</div><div class="role">{{ approvals|length }} approval{{ 's' if approvals|length != 1 }}{% if pending > approvals|length %} · {{ pending - approvals|length }} question{{ 's' if pending - approvals|length != 1 }}{% endif %} · <span style="color:var(--acc)">open →</span></div></a>
   <a class="card" href="/library" style="color:inherit"><div class="role">Report library</div><div class="big">{{ istats.files or 0 }}</div><div class="role">{% if ix.running %}indexing… {{ ix.done }}/{{ ix.todo }}{% else %}{{ istats.uniq or 0 }} unique · {{ istats.broken or 0 }} unreadable{% endif %}</div></a>
   <div class="card"><div class="role">Report share</div><div class="path" title="{{ ssrs }}">{{ ssrs }}</div><div class="role">read-only · max {{ slots }} agents in parallel</div></div>
 </div>
-<div class="grid" id="team" hx-get="/dashboard" hx-select="#team>*" hx-trigger="every 4s" hx-swap="innerHTML">
-{% for a in agents %}
-  {% set to = '/chat' if a.can_delegate else ('/agents/' ~ a.id if can('admin') else '') %}
-  <{{ 'a href=' ~ to if to else 'div' }} class="card {{ 'mgr' if a.can_delegate }}" style="color:inherit">
-    <div style="display:flex;justify-content:space-between;align-items:flex-start"><span style="font-size:26px">{{ a.emoji }}</span><span class="pill {{ a.st.status }}">{{ a.st.status }}</span></div>
-    <h3>{{ a.name }}</h3><div class="role">{{ a.title }} · {{ a.model }} · {{ a.effort }} effort</div>
-    <div class="role" style="margin-top:6px;min-height:18px">{{ a.st.activity }}</div>
-  </{{ 'a' if to else 'div' }}>
-{% endfor %}
-</div>
-<div class="row" style="margin-top:22px">
+<div class="office">{{ office.room(agents, can('admin')) }}</div>
+<button type="button" class="still" id="still"></button>
+<script src="/static/office.js?v={{ asset_v }}"></script><script>People.button(document.getElementById('still'))</script>
+<div class="row" id="lists" style="margin-top:8px" hx-get="/dashboard" hx-select="#lists>*" hx-trigger="office-changed from:body" hx-swap="innerHTML">
   <div class="card"><h3>Pending approvals</h3>
     {% for ap in approvals %}<div style="padding:6px 0;border-bottom:1px solid var(--line)"><a href="/approvals">#{{ ap.id }} {{ ap.title }}</a><div class="role">{{ ap.aname }} · {{ ap.created|ago }}</div></div>
     {% else %}<div class="role">Nothing waiting.</div>{% endfor %}

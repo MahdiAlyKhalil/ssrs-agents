@@ -9,12 +9,12 @@ from urllib.parse import quote
 
 from markupsafe import escape
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, PlainTextResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import auth, chats, db, decisions, index, knowledge, markdown, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, uploads, usage, wiki
+from . import auth, chats, db, decisions, index, knowledge, markdown, numbering, office, orchestrator, people, publish, rdl, reports, runner, seed, site, ssrs, uploads, usage, wiki
 from .config import (SSRS_ROOT, HOST, PORT, MAX_PARALLEL, WATCH_EVERY, REPORT_SERVERS, PUBLISH_SERVER, RETRO_DAYS,
                      CONDENSE_AT, LIBRARY, LIBRARY_SRC, LIBRARY_LOCAL, SQL_SERVERS, SITE, EFFORTS)
 
@@ -26,6 +26,9 @@ app.add_middleware(SessionMiddleware, secret_key=auth.secret_key(), session_cook
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 tpl = Jinja2Templates(directory=HERE / "templates")
 tpl.env.globals["sql_servers"] = SQL_SERVERS
+tpl.env.globals["people"] = people
+tpl.env.globals["office"] = office
+tpl.env.globals["asset_v"] = max(int(p.stat().st_mtime) for p in (HERE / "static").iterdir())   # browsers refetch after an update
 tpl.env.globals["sql_login"] = SITE.get("sql_login", "")
 MODELS = ["sonnet", "opus", "haiku"]
 ALL_TOOLS = ["Read", "Glob", "Grep", "Write", "Edit", "ReportIndex", "SqlReadOnly"]
@@ -285,6 +288,11 @@ def dashboard(request: Request):
                      "where status='pending' order by ap.id desc")
     return render(request, "dashboard.html", tasks=tasks, approvals=approvals, usage=today_usage(),
                   ssrs=SSRS_ROOT, slots=MAX_PARALLEL, istats=index.stats())
+
+
+@app.get("/office/state")
+def office_state(request: Request):
+    return JSONResponse(office.snapshot(request.state.user), headers={"Cache-Control": "no-store"})
 
 
 @app.get("/frag/roster", response_class=HTMLResponse)

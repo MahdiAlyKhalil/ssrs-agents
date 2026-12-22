@@ -8,8 +8,7 @@ nav .sec{font-size:11px;text-transform:uppercase;color:var(--mute);margin:14px 8
 nav a.item{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:8px;color:var(--text)}
 nav a.item:hover,nav a.item.on{background:var(--panel2)}
 .dot{width:8px;height:8px;border-radius:50%;background:#444c5e;margin-left:auto;flex:none}
-.dot.working{background:var(--ok);animation:p 1s infinite}.dot.queued{background:var(--warn)}
-@keyframes p{50%{opacity:.3}}
+.dot.working{background:var(--ok)}.dot.queued{background:var(--warn)}
 .badge{background:var(--bad);color:#fff;border-radius:10px;padding:0 7px;font-size:11px;margin-left:auto}
 main{flex:1;padding:24px 28px;min-width:0}
 h2{margin:0 0 4px;font-size:20px}.sub{color:var(--mute);margin-bottom:18px}
@@ -77,9 +76,9 @@ pre.diff{background:#0b0e13;border:1px solid var(--line);border-radius:8px;paddi
 .m.user{border-bottom-right-radius:4px}.m.assistant{border-bottom-left-radius:4px;line-height:1.55}
 .empty{margin:auto;max-width:460px;text-align:center;color:var(--mute);padding:40px 10px}
 .typing{display:flex;align-items:center;gap:8px}
-.dots{display:inline-flex;gap:3px}.dots i{width:6px;height:6px;border-radius:50%;background:var(--ok);animation:b 1.2s infinite}
-.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
-@keyframes b{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+.dots{display:inline-flex;gap:3px}.dots i{width:6px;height:6px;border-radius:50%;background:var(--ok);opacity:.35}
+/* people.js moves the light along, slowly: endless CSS animations redraw the screen 60 times a second */
+.dots i.lit{opacity:1;transform:translateY(-2px)}
 button:hover,.btn:hover{filter:brightness(1.1)}button:focus-visible,.btn:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 textarea:focus,input:focus,select:focus{outline:none;border-color:var(--acc)}
 /* chat page: always exactly one window tall; only the messages (and, if needed, the side column) scroll */
@@ -193,7 +192,7 @@ nav .adm>summary{cursor:pointer;margin-top:14px}nav .sub2{margin:8px 8px 2px;tex
 .say{margin:10px 0 14px;min-height:22px;text-align:center;font-size:13.5px}.say .btn{display:block;width:max-content;margin:8px auto 0;padding:6px 16px;font-size:13px}
 #team{width:100%;display:flex;flex-direction:column;gap:6px}
 .mate{display:flex;align-items:center;gap:9px;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:7px 10px 7px 8px}
-.mface{width:38px;height:38px;flex:none}.mface.em{display:flex;align-items:center;justify-content:center;font-size:21px;background:#263757;border-radius:50%}
+.mface{width:42px;height:42px;flex:none;border-radius:50%}
 .mt{flex:1;min-width:0}.mt b{display:block;font-size:13px;font-weight:600}.mt span{display:block;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ms{font-style:normal;font-weight:700;width:14px;text-align:center;color:var(--mute);flex:none}
 .mate.running{border-color:var(--ok)}.mate.running .ms{width:9px;height:9px;border-radius:50%;background:var(--ok)}
@@ -203,30 +202,45 @@ nav .adm>summary{cursor:pointer;margin-top:14px}nav .sub2{margin:8px 8px 2px;tex
 @media(max-width:900px){.stage{display:none}}
 /* Marcus: one drawing; the mood shows or hides its parts. Movement is small and stepped (cheap over remote desktop) */
 .mk{width:100%;max-width:232px;flex:none}
-.mk .arm,.mk .mo,.mk .laptop,.mk .thoughts{display:none}
-.mk .arm-l,.mk .smile{display:block}
-.mk-head{transform-origin:120px 124px;transition:transform .35s}.mk-eyes,.mk-brows,.mk-brows path{transition:transform .35s}
+.mk .arm,.mk .laptop,.mk .thoughts{display:none}.mk .arm-l{display:block}
 :is([data-mood=idle],[data-mood=listen],[data-mood=team],[data-mood=worried]) .mk .rest{display:block}
 [data-mood=hello] .mk .wave,[data-mood=think] .mk .chin,[data-mood=ask] .mk .card,[data-mood=done] .mk .thumb{display:block}
 [data-mood=think] .mk .thoughts,[data-mood=team] .mk .laptop{display:block}
-:is([data-mood=think],[data-mood=worried],[data-mood=team]) .mk .smile{display:none}
-[data-mood=think] .mk .flat,[data-mood=team] .mk .flat,[data-mood=worried] .mk .sad{display:block}
-[data-mood=listen] .mk-head{transform:rotate(-5deg) translateY(2px)}[data-mood=listen] .mk-eyes{transform:translate(-3px,3px)}
-[data-mood=think] .mk-head{transform:rotate(4deg)}[data-mood=think] .mk-eyes{transform:translate(3px,-3px)}
-[data-mood=team] .mk-head{transform:translateY(3px)}[data-mood=team] .mk-eyes{transform:translateY(4px)}
-.mk-brows path{transform-box:fill-box;transform-origin:center}
-[data-mood=worried] .mk-brows .bl{transform:translateY(-2px) rotate(-14deg)}[data-mood=worried] .mk-brows .br{transform:translateY(-2px) rotate(14deg)}
-[data-mood=done] .mk-brows,[data-mood=hello] .mk-brows{transform:translateY(-2px)}
-.mk-eyes circle{transform-box:fill-box;transform-origin:center;animation:blink 5.2s infinite}
-@keyframes blink{0%,95%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
-.mk-body{animation:breathe 4.5s steps(5) infinite alternate}@keyframes breathe{to{transform:translateY(1.6px)}}
+.mk-body{transition:transform .9s steps(3)}.mk-body.in{transform:translateY(1.6px)}
 .mk .wave{transform-origin:170px 164px;animation:wave .5s steps(5) 5 alternate}@keyframes wave{from{transform:rotate(-7deg)}to{transform:rotate(11deg)}}
-.mk .thoughts circle{animation:dotty 1.6s steps(4) infinite}.mk .thoughts circle:nth-child(2){animation-delay:.25s}.mk .thoughts circle:nth-child(3){animation-delay:.5s}
-@keyframes dotty{0%,100%{opacity:.25}50%{opacity:1}}
-.mk .sheet{transform-origin:186px 134px;animation:nudge 2.8s infinite}@keyframes nudge{0%,80%,100%{transform:rotate(0)}85%,95%{transform:rotate(5deg)}90%{transform:rotate(-4deg)}}
+.mk .thoughts circle{opacity:.4}.mk .thoughts circle.lit{opacity:1}
+.mk .sheet{transform-origin:186px 134px;animation:nudge 2.8s 4}@keyframes nudge{0%,80%,100%{transform:rotate(0)}85%,95%{transform:rotate(5deg)}90%{transform:rotate(-4deg)}}
 .mk .thumb{animation:pop .4s}@keyframes pop{from{transform:translateY(16px);opacity:0}}
-.calm .mk,.calm .mk *{animation:none!important;transition:none!important}
-@media(prefers-reduced-motion:reduce){.mk,.mk *{animation:none!important;transition:none!important}}
+/* faces (people.py): every expression is in the drawing, the state picks one */
+.head{transform-origin:0 28px;transition:transform .3s steps(3)}.brows path{transform-box:fill-box;transform-origin:center}
+.lid,.mouth{display:none}.blink .lid{display:block}.blink .lash{display:none}
+.away-l .pup{transform:translateX(-1.6px)}.away-r .pup{transform:translateX(1.6px)}
+:is(.st.idle,.st.queued,.mate.queued,[data-mood=idle] .mk,[data-mood=listen] .mk,[data-mood=ask] .mk) .m-smile{display:block}
+:is(.st.working,.mate.running,[data-mood=think] .mk,[data-mood=team] .mk) .m-flat{display:block}
+:is(.st.done,.mate.done,[data-mood=hello] .mk,[data-mood=done] .mk) .m-open{display:block}
+:is(.st.error,.mate.error,[data-mood=worried] .mk) .m-sad{display:block}
+:is(.st.error,.mate.error,[data-mood=worried] .mk) .brows path:first-child{transform:rotate(-14deg)}
+:is(.st.error,.mate.error,[data-mood=worried] .mk) .brows path:last-child{transform:rotate(14deg)}
+.st.working .head{transform:translate(1.5px,1px) rotate(2.5deg)}.st.working .pup{transform:translate(1.4px,.8px)}
+.st.done .head{transform:translateY(-3px)}.st.error .head{transform:translateY(2px) rotate(-5deg)}
+:is(.st.done,[data-mood=done] .mk,[data-mood=hello] .mk) .brows{transform:translateY(-2px)}
+[data-mood=listen] .mk .head{transform:rotate(-5deg) translateY(2px)}[data-mood=listen] .mk .pup{transform:translate(-1.6px,1.2px)}
+[data-mood=think] .mk .head{transform:rotate(4deg)}[data-mood=think] .mk .pup{transform:translate(1.4px,-1.5px)}
+[data-mood=team] .mk .head{transform:translateY(2px)}[data-mood=team] .mk .pup{transform:translateY(1.8px)}
+/* the office on the dashboard (office.py, office.js) */
+.office{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:#121824}
+#room{display:block;width:100%;min-width:820px;height:auto}
+#room a{color:inherit}a.st:hover .plate{stroke:#a5825f;stroke-width:2}
+#room a:focus{outline:none}a.st:focus-visible .plate,#deskcard:focus-visible rect{stroke:var(--acc);stroke-width:3}
+.glow{opacity:0;transition:opacity .5s steps(5)}.st.on .glow{opacity:1}
+.bulb{fill:#4a5468}.st.on .bulb{fill:#ffdf9a}.scr{fill:#0c111b}.st.on .scr{fill:#111d33}.standby{fill:#3b465c}.st.on .standby{display:none}
+.st :is(.work,.tick,.bang,.wait,.arm-up){display:none}
+.st.working .work,.st.done :is(.tick,.arm-up),.st.error .bang,.st.queued .wait{display:block}.st.done .arm-r{display:none}
+.act{fill:var(--mute)}.st.working .act{fill:#bcd4ff}.st.done .act{fill:var(--ok)}.st.error .act{fill:var(--bad)}.st.queued .act{fill:var(--warn)}
+.bub{opacity:0;transition:opacity .2s steps(3)}.bub.show{opacity:1}
+#deskcard,#paper{display:none}#deskcard.show{display:block}
+.calm,.calm *{animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce){:is(.mk,#room),:is(.mk,#room) *{animation:none!important;transition:none!important}}
 /* Excel attachments and the "Fix a report" form */
 .att .xl{display:inline-block;max-width:100%;padding:7px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.2);color:var(--text);overflow-wrap:anywhere}
 .att .xl:hover{border-color:var(--acc)}

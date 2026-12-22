@@ -1,5 +1,4 @@
 {% extends "base.html" %}{% block body %}
-{% import "_people.html" as people %}
 {% set cid = conv.id if conv else 0 %}
 <div class="chatwrap talkpage">
   <div class="convs">
@@ -128,10 +127,7 @@
     if(shown!==v.innerHTML){ shown=v.innerHTML; team.innerHTML=shown }
     if(stop) stop.hidden=!v.dataset.running;
     paint() });
-  const st=$('still');
-  if(st){ let off=false; try{ off=localStorage.getItem('marcusStill')==='1' }catch(e){}
-    const set=()=>{ stage.classList.toggle('calm',off); st.textContent=off?'Turn movement on':'Turn movement off' };
-    st.onclick=()=>{ off=!off; try{ localStorage.setItem('marcusStill',off?'1':'0') }catch(e){} set() }; set() }
+  People.button($('still')); People.watch(o=>stage.classList.toggle('calm',!o));
 })();
 </script>
 {% include "_chatjs.html" %}
