@@ -14,6 +14,10 @@ It runs entirely on a Claude subscription through the headless Claude Code CLI (
 |---|---|
 | ![Chat with Marcus, the manager agent](docs/screenshot-chat.png) | ![Approvals inbox](docs/screenshot-approvals.png) |
 
+**[Open a sample report](https://mahdialykhalil.github.io/ssrs-agents/sample-report.html)**: an interactive HTML report made by the platform's page builder, with invented data. Try the filters, the measure switch, dark mode, or click a row.
+
+[![Sample HTML report: sales year against year by category](docs/screenshot-report.png)](https://mahdialykhalil.github.io/ssrs-agents/sample-report.html)
+
 <sub>Screenshots from a demo instance with fictional data (`settings.example.json`).</sub>
 
 ## How it works

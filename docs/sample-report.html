@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sales Year vs Year by Item Category</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light;--page:#eef1f6;--surface:#fff;--ink:#17202e;--ink2:#5a6577;--line:#dfe4ec;--wash:#f4f7fb;--navy:#1f3864;
+--now:#257de0;--then:#9aa6b8;--up:#257de0;--down:#dc3c3d;--total:#1f3864;--good:#006c10;--bad:#b3261e;--focus:#257de0;
+--shadow:0 1px 2px rgba(23,32,46,.05),0 8px 24px -16px rgba(23,32,46,.25);--hero:#1b3158;--hero2:#14264a}
+:root[data-theme=dark]{color-scheme:dark;--page:#0e131b;--surface:#171e29;--ink:#edf1f7;--ink2:#9ba7ba;--line:#2a3444;--wash:#1d2634;--navy:#b9cdf0;
+--now:#338ced;--then:#76849a;--up:#338ced;--down:#eb6263;--total:#9fb4d8;--good:#4cc763;--bad:#ff8b84;--focus:#519ced;
+--shadow:none;--hero:#182a4b;--hero2:#111f3a}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+h1,h2,p{margin:0}
+.wrap{max-width:1440px;margin:0 auto;padding:0 28px}
+[hidden]{display:none!important}
+
+/* top: title, actions, filters */
+.top{background:var(--surface);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20}
+.bar{display:flex;align-items:center;gap:16px;padding-top:12px}
+h1{font-size:17px;font-weight:650;letter-spacing:-.01em;flex:1;white-space:nowrap}
+.acts{display:flex;gap:2px}
+.acts a,.acts button{border:0;background:none;color:var(--ink2);padding:6px 10px;border-radius:7px;text-decoration:none;white-space:nowrap}
+.acts a:hover,.acts button:hover{background:var(--wash);color:var(--ink)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;padding:10px 28px 12px;align-items:stretch}
+.pick{position:relative}
+.pick>button,.date{display:flex;flex-direction:column;align-items:flex-start;gap:0;border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:5px 28px 6px 11px;text-align:left;max-width:270px;min-width:92px;position:relative}
+.pick>button:hover,.date:hover{border-color:var(--then)}
+.pick>button::after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border:solid var(--ink2);border-width:0 1.5px 1.5px 0;transform:translateY(-70%) rotate(45deg)}
+.pick small,.date small{font-size:11px;color:var(--ink2);line-height:1.35}
+.pick b,.date input{font-weight:600;font-size:13.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.4}
+.date{padding-right:10px}.date input{border:0;background:none;padding:0;outline-offset:4px}
+.pop{position:absolute;top:calc(100% + 6px);left:0;width:310px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 50px -12px rgba(10,20,40,.4);z-index:30;padding:8px}
+.pop input[type=search]{width:100%;border:1px solid var(--line);background:var(--wash);border-radius:8px;padding:7px 10px;margin-bottom:6px}
+.opts{max-height:300px;overflow:auto}
+.opt{display:flex;gap:9px;width:100%;border:0;background:none;text-align:left;padding:7px 9px;border-radius:7px;align-items:center}
+.opt:hover,.opt:focus-visible{background:var(--wash)}
+.opt i{width:14px;flex:none;font-style:normal;font-weight:700;color:var(--now)}
+.popfoot{display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
+.popfoot button{border:0;background:none;padding:6px 9px;border-radius:7px;color:var(--ink2)}.popfoot button:hover{background:var(--wash);color:var(--ink)}
+.go{border:0;background:var(--now);color:#fff;font-weight:600;border-radius:9px;padding:0 20px;min-height:44px}
+:root:not([data-theme=dark]) .go{background:#1f5fb0}
+.go:disabled{opacity:.45;cursor:default}
+.progress{height:2px;overflow:hidden;margin-top:-2px;position:relative}
+.progress.on::after{content:"";position:absolute;inset:0;width:30%;background:var(--now);animation:run 1.3s infinite ease-in-out}
+@keyframes run{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
+
+.msg{margin:22px auto 0;padding:14px 18px;border-radius:11px;background:var(--surface);border:1px solid var(--line);display:flex;gap:14px;align-items:center}
+.msg.err{border-color:var(--bad)}
+.msg span{flex:1}
+.msg button{border:1px solid var(--line);background:none;border-radius:8px;padding:6px 14px}
+main{transition:opacity .2s;padding-bottom:40px}
+main.stale{opacity:.45}
+
+/* hero */
+.hero{margin-top:22px;border-radius:18px;background:linear-gradient(160deg,var(--hero),var(--hero2));color:#fff;padding:30px 34px 28px}
+.herotop{display:flex;align-items:center;gap:12px;min-height:34px}
+.ctx{flex:1;color:#b9c8e3}
+.seg{display:inline-flex;background:rgba(255,255,255,.09);border-radius:9px;padding:3px}
+.seg button{border:0;background:none;color:#cbd7ec;padding:5px 14px;border-radius:7px}
+.seg button[aria-pressed=true]{background:#fff;color:#1b3158;font-weight:600}
+.chip{border:0;background:#fff;color:#1b3158;font-weight:600;border-radius:9px;padding:6px 13px}
+.say{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:36px;align-items:end;margin:16px 0 30px}
+.say h2{font:600 clamp(26px,3vw,42px)/1.16 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.022em;max-width:21ch;text-wrap:balance}
+.big{text-align:right}
+.big b{display:block;font:600 clamp(46px,5.4vw,76px)/1 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.035em}
+.big span{color:#b9c8e3}
+.track svg{display:block;width:100%;overflow:visible}
+
+/* tiles */
+.tiles{display:grid;grid-template-columns:repeat(var(--n,5),1fr);margin-top:14px;background:var(--surface);border-radius:16px;box-shadow:var(--shadow)}
+.tile{padding:18px 22px 17px;border-left:1px solid var(--line)}
+.tile:first-child{border-left:0}
+.tile small{color:var(--ink2);font-size:13px}
+.tile b{display:block;font:600 27px/1.25 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;letter-spacing:-.02em}
+.tile p{font-size:13px;color:var(--ink2)}
+.good{color:var(--good);font-weight:600}.bad{color:var(--bad);font-weight:600}
+
+/* charts */
+.card{background:var(--surface);border-radius:16px;box-shadow:var(--shadow);padding:22px 24px 18px;margin-top:14px;min-width:0}
+.two{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:14px}
+.card header{display:flex;gap:18px;align-items:flex-start;margin-bottom:12px}
+.card header>div:first-child{flex:1}
+.card h2{font-size:16.5px;font-weight:650;letter-spacing:-.01em}
+.card header p{color:var(--ink2);font-size:13px}
+.legend{display:flex;gap:15px;color:var(--ink2);font-size:12.5px;white-space:nowrap;padding-top:2px}
+.legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;background:var(--c)}
+.legend .dot::before{border-radius:50%}
+svg text{font:12px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;fill:var(--ink2)}
+svg text.v{fill:var(--ink);font-weight:600}
+svg{display:block}
+svg .grid{stroke:var(--line);stroke-width:1}
+svg .ref{stroke:var(--ink2);stroke-width:1.5;stroke-dasharray:6 4}
+.mark{cursor:pointer;transition:opacity .18s}
+.mark:focus{outline:none}.mark:focus-visible .hit{stroke:var(--focus);stroke-width:2}
+.hit{fill:transparent}
+.mark:hover .hit{fill:var(--ink);fill-opacity:.045}
+.dim{opacity:.34}
+.more{border:1px solid var(--line);background:none;border-radius:8px;padding:6px 14px;margin-top:8px;color:var(--ink2)}.more:hover{background:var(--wash);color:var(--ink)}
+.note{font-size:12.5px;color:var(--ink2);margin-top:6px}
+#tip{position:fixed;z-index:50;pointer-events:none;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:11px;box-shadow:0 14px 40px -10px rgba(10,20,40,.45);padding:11px 14px;min-width:200px;max-width:300px;font-size:13px}
+#tip strong{display:block;margin-bottom:5px}
+#tip div{display:flex;justify-content:space-between;gap:20px;color:var(--ink2)}
+#tip div b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+
+/* table */
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tools input{border:1px solid var(--line);background:var(--wash);border-radius:8px;padding:6px 11px;width:190px}
+.tog{border:1px solid var(--line);background:none;color:var(--ink2);border-radius:8px;padding:6px 12px}
+.tog[aria-pressed=true]{background:var(--wash);color:var(--ink);border-color:var(--then);font-weight:600}
+.scroll{overflow:auto;max-height:640px;margin:0 -24px;border-top:1px solid var(--line)}
+table{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums;font-size:13px}
+th,td{padding:8px 9px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);background:var(--surface)}
+thead th{position:sticky;z-index:3;font-weight:600;color:var(--ink2);padding:0}
+thead tr:first-child th{top:0;height:30px;color:var(--navy);text-align:left;padding:0 9px;border-bottom:0}
+thead tr:last-child th{top:30px}
+thead th button{border:0;background:none;width:100%;padding:8px 9px;text-align:inherit;font-weight:600}
+thead th button:hover{color:var(--ink)}
+th[aria-sort] button{color:var(--ink)}
+.gs{border-left:1px solid var(--line)}
+th:first-child,td:first-child{position:sticky;left:0;z-index:2;text-align:left;padding-left:24px;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+thead th:first-child{z-index:4;padding-left:15px}
+tbody tr{cursor:pointer}
+tbody tr:hover td{background:var(--wash)}
+tbody tr.on td{background:var(--wash);font-weight:600}
+td small{color:var(--ink2);margin-right:9px}
+tfoot td{position:sticky;bottom:0;z-index:2;font-weight:650;color:var(--navy);background:var(--wash);border-top:1.5px solid var(--navy);border-bottom:0}
+tfoot td:first-child{z-index:4}
+.neg{color:var(--bad)}
+.pc{position:relative;min-width:104px}
+.pc i{position:absolute;bottom:4px;height:3px;border-radius:2px}
+.nil{color:var(--ink2)}
+footer{display:flex;gap:20px;justify-content:space-between;color:var(--ink2);font-size:12.5px;padding:18px 2px 0}
+
+@media(max-width:1080px){.two{grid-template-columns:minmax(0,1fr)}.tiles{grid-template-columns:repeat(2,1fr)}.tile{border-left:0;border-top:1px solid var(--line)}.tile:first-child{border-top:0}}
+@media(max-width:700px){.wrap,.filters{padding-left:14px;padding-right:14px}.top{position:static}.bar{flex-wrap:wrap}h1{flex-basis:100%}.acts{margin-left:-10px;flex-wrap:wrap}.hero{padding:20px}.herotop{flex-wrap:wrap}.ctx{flex-basis:100%}.say{grid-template-columns:minmax(0,1fr);gap:16px}.big{text-align:left}.card header{flex-wrap:wrap;gap:6px}.legend{flex-wrap:wrap;gap:4px 14px}.card header>div:first-child{flex:1 0 100%}.pop{width:min(310px,88vw)}footer{flex-direction:column;gap:4px}.tiles{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media print{@page{size:A4 landscape;margin:8mm}.hero{margin-top:0;padding:18px 26px 14px}.say{margin:4px 0 14px}.tile{padding:10px 18px;border-top:0}.card{padding:12px 24px 6px;margin-top:8px}.card.tbl{break-before:page}.top,.seg,.chip,.tools,.more{display:none!important}body{background:#fff}.wrap{padding:0}.two{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}.tiles{grid-template-columns:repeat(var(--n,5),1fr)}table{font-size:10px}th,td,thead th button{padding:4px 5px}th:first-child,td:first-child{padding-left:8px}.hero,.mark,.tile,td,i{print-color-adjust:exact;-webkit-print-color-adjust:exact}.card,.hero,.tiles{break-inside:avoid;box-shadow:none}.card.tbl{break-inside:auto}.scroll{max-height:none;overflow:visible}thead th,tfoot td,th:first-child,td:first-child{position:static}}
+
+/* blocks added to the first design */
+.date input[type=text],.date input[type=number]{width:120px}
+svg .ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+svg .cross{stroke:var(--ink2);stroke-width:1}
+.seglabel{font-weight:600}
+:root{--a0:#b6d5f8;--a1:#84b9f3;--a2:#519ced;--a3:#2370cd;--a4:#1757ac;--a5:#0e3d7e}
+:root[data-theme=dark]{--a0:#cce3fd;--a1:#9dc8f7;--a2:#6aabf1;--a3:#338ced;--a4:#2370cd;--a5:#1b5fb4}
+td.t{text-align:left;max-width:280px;overflow:hidden;text-overflow:ellipsis}
+th.t button{text-align:left}
+/* accent for the part that needs attention (old, overdue); the lighter steps are "the rest" */
+:root{--hot:#e0661a;--hot2:#f3c3a0;--now2:#b6d5f8}
+:root[data-theme=dark]{--hot:#e8702f;--hot2:#7d4a2c;--now2:#2d5384}
+.meter{display:block;height:4px;border-radius:2px;background:var(--line);margin-top:7px;overflow:hidden}
+.meter i{display:block;height:100%;border-radius:2px}
+.two .card header:has(.legend>:nth-child(3)){flex-wrap:wrap;gap:8px}.two .card header:has(.legend>:nth-child(3))>div:first-child{flex:1 0 100%}
+</style>
+<style>#aClassic,#aXls,#aPdf{display:none}</style>
+</head>
+<body>
+<div class="top">
+  <div class="bar wrap">
+    <h1>Sales Year vs Year by Item Category</h1>
+    <div class="acts">
+      <a id="aClassic" href="#" target="_blank">Classic view</a><a id="aXls" href="#">Excel</a><a id="aPdf" href="#">PDF</a>
+      <button id="bPrint">Print</button><button id="bTheme" aria-label="Switch between light and dark">Dark</button>
+    </div>
+  </div>
+  <div class="filters wrap" id="filters"></div>
+  <div class="progress" id="progress"></div>
+</div>
+<div class="wrap">
+  <div class="msg" id="msg" role="status">Loading the filters&hellip;</div>
+  <main id="main" hidden>
+    <section class="hero">
+      <div class="herotop"><span class="ctx" id="ctx"></span><button class="chip" id="chip" hidden></button>
+        <div class="seg" id="seg" role="group" aria-label="Measure"></div></div>
+      <div class="say"><h2 id="say"></h2><div class="big"><b id="big"></b><span id="bigsub"></span></div></div>
+      <div class="track" id="track"></div>
+    </section>
+    <section class="tiles" id="tiles"></section>
+    <div id="blocks"></div>
+    <p class="note" id="notes"></p>
+    <footer><span id="fL"></span><span id="fR"></span></footer>
+  </main>
+</div>
+<div id="tip" hidden></div>
+<script>
+if(!window.fetch||!window.Promise){document.getElementById('msg').innerHTML='This report needs a current browser. Please open the same link in Microsoft Edge or Chrome (not in Internet Explorer mode).';}
+</script>
+<script>
+(()=>{const D={"main":[["NORTH","CITY","SOF","Sofas",4735457,3094569,2969365,3230262,2098206,1361097,1315678,3266,2092,2048],["NORTH","CITY","BED","Beds",3501165,2397315,2286229,2347909,1482472,1013247,968041,3573,2398,2333],["NORTH","CITY","DIN","Dining",2681856,1686935,1722116,1829880,1086203,650630,697490,3529,2176,2266],["NORTH","CITY","MAT","Mattresses",2258959,1790994,1489288,1592259,1117470,882866,736727,4183,3252,2758],["NORTH","CITY","STO","Storage",1717152,1085514,1127335,1187108,599859,395396,393816,5539,3433,3637],["NORTH","CITY","LIG","Lighting",1255121,900378,831011,836048,697059,480003,461520,13212,9292,8747],["NORTH","CITY","RUG","Rugs",1045423,538400,653671,658724,500381,260689,312873,4356,2199,2724],["NORTH","CITY","KIT","Kitchenware",888663,579591,585917,626999,302925,195107,199726,31738,20294,20926],["NORTH","CITY","BDG","Bedding",813219,560413,526450,571698,388296,274267,251370,13116,8862,8491],["NORTH","CITY","OFF","Office",700997,373306,461835,495121,225416,114465,148510,1797,938,1184],["NORTH","CITY","OUT","Outdoor",595939,503903,396916,415727,231722,192735,154335,1324,1098,882],["NORTH","CITY","DEC","Decoration",542183,366445,351596,368425,318104,210736,206284,15947,10566,10341],["NORTH","CITY","CUR","Curtains",399198,266432,261308,274519,203946,134651,133500,3327,2177,2178],["NORTH","CITY","KID","Kids",372815,310700,235363,244728,143715,119955,90729,1331,1088,841],["NORTH","MALL","SOF","Sofas",3199823,2089175,2021054,2114840,1364592,922530,861896,2207,1413,1394],["NORTH","MALL","BED","Beds",2177226,1600349,1447663,1464543,938733,661780,624174,2222,1601,1477],["NORTH","MALL","DIN","Dining",1773305,1023712,1118365,1164039,660849,422935,416775,2333,1321,1472],["NORTH","MALL","MAT","Mattresses",1446421,1055285,942478,943780,709797,530304,462499,2679,1916,1745],["NORTH","MALL","STO","Storage",1134486,770545,725561,729113,404090,275376,258436,3660,2437,2341],["NORTH","MALL","LIG","Lighting",797841,533952,499505,542917,440315,289521,275668,8398,5510,5258],["NORTH","MALL","RUG","Rugs",657639,349759,423486,450775,322257,172388,207517,2740,1429,1765],["NORTH","MALL","KIT","Kitchenware",599852,423803,379541,410039,205783,143755,130204,21423,14839,13555],["NORTH","MALL","BDG","Bedding",519323,366890,334288,356455,242198,162643,155903,8376,5802,5392],["NORTH","MALL","OFF","Office",460703,227774,292636,292964,139214,72521,88428,1181,573,750],["NORTH","MALL","OUT","Outdoor",395801,288632,247870,252551,145646,104898,91211,880,629,551],["NORTH","MALL","DEC","Decoration",351170,233712,227283,234319,197385,130186,127751,10329,6739,6685],["NORTH","MALL","CUR","Curtains",252077,171316,167512,171818,122023,89381,81087,2101,1400,1396],["NORTH","MALL","KID","Kids",236889,198931,150380,151043,96125,78441,61021,846,697,537],["NORTH","ONLINE","SOF","Sofas",1658506,1249955,1089687,1133815,756694,587259,497170,1144,845,752],["NORTH","ONLINE","BED","Beds",1292964,859538,809738,855623,523696,365450,327972,1319,860,826],["NORTH","ONLINE","DIN","Dining",946305,593491,594158,646148,381383,244977,239460,1245,766,782],["NORTH","ONLINE","MAT","Mattresses",811171,616162,536206,569919,405644,321522,268141,1502,1119,993],["NORTH","ONLINE","STO","Storage",607780,379100,387006,404362,214118,129307,136341,1961,1199,1248],["NORTH","ONLINE","LIG","Lighting",473784,335131,299484,319981,255480,181330,161491,4987,3459,3152],["NORTH","ONLINE","RUG","Rugs",393967,208046,248034,268830,192772,106078,121365,1642,850,1033],["NORTH","ONLINE","KIT","Kitchenware",329957,214649,214863,223226,113130,75363,73669,11784,7516,7674],["NORTH","ONLINE","BDG","Bedding",290327,186965,182612,198352,131682,84810,82826,4683,2956,2945],["NORTH","ONLINE","OFF","Office",253819,137748,164498,167206,78618,46339,50951,651,346,422],["NORTH","ONLINE","OUT","Outdoor",223519,173272,139872,143207,86131,69203,53898,497,377,311],["NORTH","ONLINE","DEC","Decoration",206214,118673,131029,133922,115061,66738,73110,6065,3422,3854],["NORTH","ONLINE","CUR","Curtains",147674,96296,96559,105014,71588,47135,46809,1231,787,805],["NORTH","ONLINE","KID","Kids",128765,103845,82269,84692,49979,39520,31932,460,364,294],["SOUTH","CITY","SOF","Sofas",3411006,2348862,2138134,2206867,1475241,1053056,924731,2352,1588,1475],["SOUTH","CITY","BED","Beds",2554243,1842062,1633078,1724526,1114651,745025,712662,2606,1843,1666],["SOUTH","CITY","DIN","Dining",1889709,1135125,1228049,1319183,767541,455205,498795,2486,1464,1616],["SOUTH","CITY","MAT","Mattresses",1683631,1196226,1068466,1079787,827547,636285,525178,3118,2172,1979],["SOUTH","CITY","STO","Storage",1220906,828009,804309,813608,438218,285956,288690,3938,2619,2595],["SOUTH","CITY","LIG","Lighting",947400,654158,602209,655417,533007,353039,338803,9973,6751,6339],["SOUTH","CITY","RUG","Rugs",754405,438405,494275,495914,362296,208661,237371,3143,1791,2059],["SOUTH","CITY","KIT","Kitchenware",648976,430237,415218,425112,211417,150533,135266,23178,15064,14829],["SOUTH","CITY","BDG","Bedding",560958,423679,370285,387370,260645,195575,172050,9048,6700,5972],["SOUTH","CITY","OFF","Office",482582,274308,316580,334764,142831,80863,93699,1237,690,812],["SOUTH","CITY","OUT","Outdoor",437510,357627,287124,287443,154150,139097,101164,972,779,638],["SOUTH","CITY","DEC","Decoration",401583,250808,255051,265438,228344,147246,145025,11811,7232,7502],["SOUTH","CITY","CUR","Curtains",284305,189277,186834,191212,146474,90997,96257,2369,1546,1557],["SOUTH","CITY","KID","Kids",261060,212681,169111,173795,106770,86884,69164,932,745,604],["SOUTH","MALL","SOF","Sofas",2211923,1448164,1418766,1523415,961161,667427,616505,1525,979,978],["SOUTH","MALL","BED","Beds",1654597,1243718,1050047,1090095,675406,517333,428629,1688,1244,1071],["SOUTH","MALL","DIN","Dining",1202750,688406,790421,848741,486500,257839,319717,1583,888,1040],["SOUTH","MALL","MAT","Mattresses",1041569,756148,663442,701449,531130,374668,338311,1929,1373,1229],["SOUTH","MALL","STO","Storage",796594,488502,501508,525500,278285,177348,175198,2570,1545,1618],["SOUTH","MALL","LIG","Lighting",571305,431736,376067,404622,309682,243999,203851,6014,4455,3959],["SOUTH","MALL","RUG","Rugs",485847,262207,314771,317799,227302,128979,147265,2024,1071,1312],["SOUTH","MALL","KIT","Kitchenware",420418,276693,272624,294218,134173,95766,87006,15015,9688,9737],["SOUTH","MALL","BDG","Bedding",373168,272299,242170,246160,174273,132476,113096,6019,4306,3906],["SOUTH","MALL","OFF","Office",329548,178220,208193,225956,102446,55340,64720,845,448,534],["SOUTH","MALL","OUT","Outdoor",285865,206586,181600,185178,110800,77749,70388,635,450,404],["SOUTH","MALL","DEC","Decoration",255825,168539,164536,169789,141985,99722,91319,7524,4860,4839],["SOUTH","MALL","CUR","Curtains",186967,127766,117927,127541,90171,66617,56874,1558,1044,983],["SOUTH","MALL","KID","Kids",156710,134291,103317,110582,65136,55115,42943,560,470,369],["SOUTH","ONLINE","SOF","Sofas",1211128,886572,799719,838552,532478,394444,351600,835,599,552],["SOUTH","ONLINE","BED","Beds",917966,718188,598786,624906,403234,305611,263028,937,718,611],["SOUTH","ONLINE","DIN","Dining",677955,440444,440124,460184,264504,168948,171714,892,568,579],["SOUTH","ONLINE","MAT","Mattresses",600437,467060,377125,403906,308833,244226,193973,1112,848,698],["SOUTH","ONLINE","STO","Storage",438735,312452,285470,299912,163606,118521,106453,1415,988,921],["SOUTH","ONLINE","LIG","Lighting",322587,222460,206893,215746,183071,128813,117414,3396,2296,2178],["SOUTH","ONLINE","RUG","Rugs",263037,147367,173194,184316,121525,73492,80017,1096,602,722],["SOUTH","ONLINE","KIT","Kitchenware",230328,167374,151871,152688,79334,55956,52310,8226,5860,5424],["SOUTH","ONLINE","BDG","Bedding",221249,145855,138506,142645,103573,70210,64839,3569,2306,2234],["SOUTH","ONLINE","OFF","Office",187848,100170,118771,127678,61144,29261,38660,482,252,305],["SOUTH","ONLINE","OUT","Outdoor",161831,130901,103224,105591,59653,47167,38050,360,285,229],["SOUTH","ONLINE","DEC","Decoration",142211,93550,92568,96877,81427,53335,53002,4183,2698,2723],["SOUTH","ONLINE","CUR","Curtains",101300,66314,66376,72030,51781,33243,33929,844,542,553],["SOUTH","ONLINE","KID","Kids",89519,76201,59206,62214,37452,29936,24770,320,267,211],["EAST","CITY","SOF","Sofas",2202242,1583933,1401844,1408880,981908,743294,625037,1519,1071,967],["EAST","CITY","BED","Beds",1670191,1124610,1062650,1151372,681111,451869,433353,1704,1125,1084],["EAST","CITY","DIN","Dining",1192217,713268,791817,802130,475157,283644,315578,1569,920,1042],["EAST","CITY","MAT","Mattresses",1035080,821093,668766,680901,519040,412919,335352,1917,1491,1238],["EAST","CITY","STO","Storage",767968,505326,494615,535212,266817,182808,171845,2477,1598,1596],["EAST","CITY","LIG","Lighting",570984,398007,375591,389387,304122,225525,200050,6010,4107,3954],["EAST","CITY","RUG","Rugs",480106,283071,307861,320212,220938,137570,141673,2000,1156,1283],["EAST","CITY","KIT","Kitchenware",429728,285923,269128,271615,137061,91244,85838,15347,10011,9612],["EAST","CITY","BDG","Bedding",363801,242790,234699,243268,164142,108309,105893,5868,3839,3785],["EAST","CITY","OFF","Office",326854,166583,214466,233405,99169,51937,65070,838,419,550],["EAST","CITY","OUT","Outdoor",275963,226628,182281,197652,107291,88120,70869,613,494,405],["EAST","CITY","DEC","Decoration",263809,168396,172363,181582,151928,93631,99264,7759,4856,5070],["EAST","CITY","CUR","Curtains",184161,128313,117672,122553,89879,66148,57430,1535,1048,981],["EAST","CITY","KID","Kids",157842,130814,103195,103815,64855,50746,42401,564,458,369],["EAST","MALL","SOF","Sofas",1421089,1040910,915782,978396,638852,475867,411690,980,704,632],["EAST","MALL","BED","Beds",1101621,802632,712918,731712,460826,350070,298225,1124,803,727],["EAST","MALL","DIN","Dining",780002,458988,492483,511385,318514,174514,201106,1026,592,648],["EAST","MALL","MAT","Mattresses",692021,549716,441439,456314,353630,272081,225580,1282,998,817],["EAST","MALL","STO","Storage",505413,342137,334478,359179,189924,128128,125690,1630,1082,1079],["EAST","MALL","LIG","Lighting",365644,281151,238878,245424,203893,149065,133205,3849,2901,2515],["EAST","MALL","RUG","Rugs",301930,183050,199024,210004,145198,91737,95711,1258,748,829],["EAST","MALL","KIT","Kitchenware",262030,182655,168155,177541,91287,60638,58583,9358,6395,6006],["EAST","MALL","BDG","Bedding",247266,163470,155755,159167,113588,78406,71550,3988,2585,2512],["EAST","MALL","OFF","Office",201929,100129,132524,136596,58841,32363,38617,518,252,340],["EAST","MALL","OUT","Outdoor",179775,136324,118061,125568,66177,48606,43459,400,297,262],["EAST","MALL","DEC","Decoration",164515,99217,106898,115085,91049,55448,59162,4839,2861,3144],["EAST","MALL","CUR","Curtains",122154,77690,77014,77219,59280,38365,37374,1018,635,642],["EAST","MALL","KID","Kids",101922,85593,67222,69525,39538,33822,26077,364,300,240],["EAST","ONLINE","SOF","Sofas",768436,512119,492354,497281,324198,221350,207721,530,346,340],["EAST","ONLINE","BED","Beds",621601,468435,397746,422742,259898,188646,166302,634,469,406],["EAST","ONLINE","DIN","Dining",419027,258102,275650,293189,160245,97260,105415,551,333,363],["EAST","ONLINE","MAT","Mattresses",379998,294183,243609,261832,193209,155419,123862,704,534,451],["EAST","ONLINE","STO","Storage",276060,166760,175271,190733,94788,62678,60181,891,527,565],["EAST","ONLINE","LIG","Lighting",210807,147667,133089,140732,114226,79635,72115,2219,1524,1401],["EAST","ONLINE","RUG","Rugs",178582,105523,114269,123578,88003,52263,56311,744,431,476],["EAST","ONLINE","KIT","Kitchenware",153070,104310,96630,100330,52689,36440,33261,5467,3652,3451],["EAST","ONLINE","BDG","Bedding",131249,88806,84893,91505,62849,43110,40651,2117,1404,1369],["EAST","ONLINE","OFF","Office",120005,67502,76540,81090,36949,19863,23566,308,170,196],["EAST","ONLINE","OUT","Outdoor",99275,75345,63826,64475,35646,28528,22918,221,164,142],["EAST","ONLINE","DEC","Decoration",95219,57606,59661,60396,54515,33915,34157,2801,1661,1755],["EAST","ONLINE","CUR","Curtains",68156,46641,43286,45937,33646,24168,21368,568,381,361],["EAST","ONLINE","KID","Kids",59428,48844,37522,37593,23965,18838,15131,212,171,134],["WEST","CITY","SOF","Sofas",1492739,976475,940423,955851,674745,411851,425088,1029,660,649],["WEST","CITY","BED","Beds",1107057,829652,715719,738501,468376,347951,302808,1130,830,730],["WEST","CITY","DIN","Dining",796802,460105,529996,571608,312685,187974,207984,1048,594,697],["WEST","CITY","MAT","Mattresses",718287,579946,476936,519363,361649,293545,240132,1330,1053,883],["WEST","CITY","STO","Storage",517168,333016,332557,360129,195229,118894,125539,1668,1053,1073],["WEST","CITY","LIG","Lighting",385628,274424,245554,249982,207750,150927,132288,4059,2832,2585],["WEST","CITY","RUG","Rugs",325942,195263,214263,226777,154193,97137,101361,1358,798,893],["WEST","CITY","KIT","Kitchenware",286738,186477,183642,185186,97194,60877,62248,10241,6529,6559],["WEST","CITY","BDG","Bedding",244040,168265,159407,165908,114919,82260,75065,3936,2661,2571],["WEST","CITY","OFF","Office",217630,108612,139908,144512,64695,36601,41591,558,273,359],["WEST","CITY","OUT","Outdoor",189963,140526,120739,125106,66984,53719,42575,422,306,268],["WEST","CITY","DEC","Decoration",166314,112997,109298,117788,95261,63034,62604,4892,3258,3215],["WEST","CITY","CUR","Curtains",132049,90396,83682,90189,67944,44214,43057,1100,739,697],["WEST","CITY","KID","Kids",109288,92125,68392,73268,41673,36088,26079,390,323,244],["WEST","MALL","SOF","Sofas",955750,655376,607280,626605,420558,278940,267221,659,443,419],["WEST","MALL","BED","Beds",709841,505687,452470,474819,302481,216029,192809,724,506,462],["WEST","MALL","DIN","Dining",532101,330496,340852,346939,204901,126262,131255,700,426,448],["WEST","MALL","MAT","Mattresses",463948,344815,304539,314922,239017,181774,156893,859,626,564],["WEST","MALL","STO","Storage",338497,232853,223547,234088,127645,85326,84298,1092,736,721],["WEST","MALL","LIG","Lighting",246596,181066,163278,170939,134214,103237,88867,2596,1869,1719],["WEST","MALL","RUG","Rugs",201231,117429,133995,134691,94183,57367,62714,838,480,558],["WEST","MALL","KIT","Kitchenware",184629,116093,117504,124359,59415,38357,37814,6594,4065,4197],["WEST","MALL","BDG","Bedding",160979,116987,102163,106416,70996,54942,45056,2596,1850,1648],["WEST","MALL","OFF","Office",140010,76317,92611,99425,41839,22426,27675,359,192,237],["WEST","MALL","OUT","Outdoor",120601,90035,77716,79637,42239,35963,27219,268,196,173],["WEST","MALL","DEC","Decoration",110698,66056,71583,73939,63049,38259,40771,3256,1905,2105],["WEST","MALL","CUR","Curtains",82627,56020,51853,52122,41131,29349,25812,689,458,432],["WEST","MALL","KID","Kids",75099,57533,47179,47583,29159,22153,18318,268,201,168],["WEST","ONLINE","SOF","Sofas",527103,387385,347831,374168,240610,168985,158777,364,262,240],["WEST","ONLINE","BED","Beds",415169,278254,260730,273081,182610,124372,114681,424,278,266],["WEST","ONLINE","DIN","Dining",281599,173372,187328,193133,110936,72533,73798,371,224,246],["WEST","ONLINE","MAT","Mattresses",248969,202559,165607,175247,127107,100239,84548,461,368,307],["WEST","ONLINE","STO","Storage",189396,117922,121908,123708,65285,42852,42022,611,373,393],["WEST","ONLINE","LIG","Lighting",134604,100186,88385,90486,75378,53868,49496,1417,1034,930],["WEST","ONLINE","RUG","Rugs",115209,60875,73420,78776,56750,29044,36166,480,249,306],["WEST","ONLINE","KIT","Kitchenware",104731,67270,65468,68398,35783,22467,22368,3740,2355,2338],["WEST","ONLINE","BDG","Bedding",93949,66837,58950,63367,44738,31898,28071,1515,1057,951],["WEST","ONLINE","OFF","Office",81627,45508,52806,57122,24444,14318,15814,209,114,135],["WEST","ONLINE","OUT","Outdoor",70116,56093,45268,48578,24586,19943,15873,156,122,101],["WEST","ONLINE","DEC","Decoration",59423,37968,39506,40471,34639,21232,23029,1748,1095,1162],["WEST","ONLINE","CUR","Curtains",45679,31893,28648,29295,22756,16599,14272,381,261,239],["WEST","ONLINE","KID","Kids",39429,32041,25402,26541,16050,13629,10340,141,112,91]],"months":[["NORTH","CITY","2026-04-01T00:00:00",1592202,1531065],["NORTH","CITY","2026-05-01T00:00:00",1687591,1620867],["NORTH","CITY","2026-06-01T00:00:00",1804680,1720328],["NORTH","CITY","2026-07-01T00:00:00",1627937,1560942],["NORTH","CITY","2026-08-01T00:00:00",1582574,1536243],["NORTH","CITY","2026-09-01T00:00:00",1772829,1714824],["NORTH","CITY","2026-10-01T00:00:00",1984226,1926991],["NORTH","CITY","2026-11-01T00:00:00",2402856,2287140],["NORTH","MALL","2026-04-01T00:00:00",1006224,975950],["NORTH","MALL","2026-05-01T00:00:00",1084513,1053653],["NORTH","MALL","2026-06-01T00:00:00",1166975,1129902],["NORTH","MALL","2026-07-01T00:00:00",1048723,1013867],["NORTH","MALL","2026-08-01T00:00:00",997797,947101],["NORTH","MALL","2026-09-01T00:00:00",1152574,1107058],["NORTH","MALL","2026-10-01T00:00:00",1323623,1269159],["NORTH","MALL","2026-11-01T00:00:00",1553406,1480932],["NORTH","ONLINE","2026-04-01T00:00:00",558444,533907],["NORTH","ONLINE","2026-05-01T00:00:00",612759,585481],["NORTH","ONLINE","2026-06-01T00:00:00",673956,621167],["NORTH","ONLINE","2026-07-01T00:00:00",616521,570979],["NORTH","ONLINE","2026-08-01T00:00:00",572195,542388],["NORTH","ONLINE","2026-09-01T00:00:00",653820,617112],["NORTH","ONLINE","2026-10-01T00:00:00",697976,666427],["NORTH","ONLINE","2026-11-01T00:00:00",887200,838554],["SOUTH","CITY","2026-04-01T00:00:00",1196536,1124855],["SOUTH","CITY","2026-05-01T00:00:00",1222032,1147315],["SOUTH","CITY","2026-06-01T00:00:00",1319235,1281261],["SOUTH","CITY","2026-07-01T00:00:00",1177000,1095106],["SOUTH","CITY","2026-08-01T00:00:00",1168931,1099269],["SOUTH","CITY","2026-09-01T00:00:00",1287097,1205860],["SOUTH","CITY","2026-10-01T00:00:00",1489810,1407825],["SOUTH","CITY","2026-11-01T00:00:00",1720823,1607232],["SOUTH","MALL","2026-04-01T00:00:00",727692,702594],["SOUTH","MALL","2026-05-01T00:00:00",834819,789942],["SOUTH","MALL","2026-06-01T00:00:00",776862,750448],["SOUTH","MALL","2026-07-01T00:00:00",768134,734507],["SOUTH","MALL","2026-08-01T00:00:00",712244,686581],["SOUTH","MALL","2026-09-01T00:00:00",827572,777333],["SOUTH","MALL","2026-10-01T00:00:00",932911,882995],["SOUTH","MALL","2026-11-01T00:00:00",1103041,1080989],["SOUTH","ONLINE","2026-04-01T00:00:00",452304,402331],["SOUTH","ONLINE","2026-05-01T00:00:00",465019,429652],["SOUTH","ONLINE","2026-06-01T00:00:00",508403,457734],["SOUTH","ONLINE","2026-07-01T00:00:00",454117,412125],["SOUTH","ONLINE","2026-08-01T00:00:00",438975,405767],["SOUTH","ONLINE","2026-09-01T00:00:00",489370,449056],["SOUTH","ONLINE","2026-10-01T00:00:00",520099,472282],["SOUTH","ONLINE","2026-11-01T00:00:00",646621,582886],["EAST","CITY","2026-04-01T00:00:00",807335,746455],["EAST","CITY","2026-05-01T00:00:00",790512,759813],["EAST","CITY","2026-06-01T00:00:00",843979,790357],["EAST","CITY","2026-07-01T00:00:00",768610,731011],["EAST","CITY","2026-08-01T00:00:00",712351,673850],["EAST","CITY","2026-09-01T00:00:00",828055,772885],["EAST","CITY","2026-10-01T00:00:00",932215,875442],["EAST","CITY","2026-11-01T00:00:00",1095698,1047135],["EAST","MALL","2026-04-01T00:00:00",486164,458490],["EAST","MALL","2026-05-01T00:00:00",525526,489081],["EAST","MALL","2026-06-01T00:00:00",563276,532099],["EAST","MALL","2026-07-01T00:00:00",512875,466313],["EAST","MALL","2026-08-01T00:00:00",486104,451248],["EAST","MALL","2026-09-01T00:00:00",548529,511642],["EAST","MALL","2026-10-01T00:00:00",619085,559935],["EAST","MALL","2026-11-01T00:00:00",762103,691823],["EAST","ONLINE","2026-04-01T00:00:00",268428,251437],["EAST","ONLINE","2026-05-01T00:00:00",281890,267092],["EAST","ONLINE","2026-06-01T00:00:00",305281,288973],["EAST","ONLINE","2026-07-01T00:00:00",284786,265205],["EAST","ONLINE","2026-08-01T00:00:00",263039,249393],["EAST","ONLINE","2026-09-01T00:00:00",304540,285108],["EAST","ONLINE","2026-10-01T00:00:00",334856,318316],["EAST","ONLINE","2026-11-01T00:00:00",399023,368822],["WEST","CITY","2026-04-01T00:00:00",509241,489314],["WEST","CITY","2026-05-01T00:00:00",517438,495902],["WEST","CITY","2026-06-01T00:00:00",578178,551111],["WEST","CITY","2026-07-01T00:00:00",531611,491885],["WEST","CITY","2026-08-01T00:00:00",485836,462008],["WEST","CITY","2026-09-01T00:00:00",573438,539194],["WEST","CITY","2026-10-01T00:00:00",597420,576643],["WEST","CITY","2026-11-01T00:00:00",755117,714459],["WEST","MALL","2026-04-01T00:00:00",333154,311849],["WEST","MALL","2026-05-01T00:00:00",347487,325458],["WEST","MALL","2026-06-01T00:00:00",360389,340504],["WEST","MALL","2026-07-01T00:00:00",345714,327570],["WEST","MALL","2026-08-01T00:00:00",318552,304380],["WEST","MALL","2026-09-01T00:00:00",356414,333366],["WEST","MALL","2026-10-01T00:00:00",396490,375108],["WEST","MALL","2026-11-01T00:00:00",488563,468335],["WEST","ONLINE","2026-04-01T00:00:00",191960,180118],["WEST","ONLINE","2026-05-01T00:00:00",193913,183835],["WEST","ONLINE","2026-06-01T00:00:00",205747,191039],["WEST","ONLINE","2026-07-01T00:00:00",184848,175075],["WEST","ONLINE","2026-08-01T00:00:00",176697,169930],["WEST","ONLINE","2026-09-01T00:00:00",203983,194087],["WEST","ONLINE","2026-10-01T00:00:00",228000,211509],["WEST","ONLINE","2026-11-01T00:00:00",273015,255664]],"companies":["NORTH","SOUTH","EAST","WEST"],"locations":[["CITY","City store"],["MALL","Mall store"],["ONLINE","Online"]]},NS='http://schemas.microsoft.com/sqlserver/reporting/2010/03/01/ReportServer',
+esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),
+par=(name,prompt,opts,def,multi)=>`<ItemParameter><Name>${name}</Name><ParameterTypeName>String</ParameterTypeName><Nullable>false</Nullable><AllowBlank>false</AllowBlank><MultiValue>${!!multi}</MultiValue><PromptUser>true</PromptUser><Prompt>${prompt}</Prompt><ValidValues>${opts.map(([v,l])=>`<ValidValue><Label>${esc(l)}</Label><Value>${esc(v)}</Value></ValidValue>`).join('')}</ValidValues><DefaultValues>${def.map(v=>`<Value>${esc(v)}</Value>`).join('')}</DefaultValues></ItemParameter>`,
+filters=()=>`<R xmlns="${NS}">`+par('P_Company','Company',D.companies.map(c=>[c,c]),['NORTH'])+par('P_Location','Location',D.locations,D.locations.map(l=>l[0]),true)
+ +par('P_FiscalYear1','Compare with',[['2025','2025']],['2025'])+par('P_FiscalYear2','Fiscal year',[['2026','2026']],['2026'])+par('P_AsOfDate','As of date',[['2026-11-30','30 Nov 2026']],['2026-11-30'])+'</R>',
+table=(name,p,rows,first)=>{const n=rows[0]?rows[0].length:0,t=[];for(let i=first;i<n;i++)t.push(`${p}T${i}="${rows.reduce((a,r)=>a+r[i],0)}"`);
+ return`<${name} ${t.join(' ')}><${name}_Details_Collection>${rows.map(r=>`<${name}_Details ${r.map((v,i)=>`${p}D${i}="${esc(v)}"`).join(' ')}/>`).join('')}</${name}_Details_Collection></${name}>`},
+report=q=>{const co=q.get('P_Company'),lo=q.getAll('P_Location'),pick=rows=>rows.filter(r=>r[0]===co&&(!lo.length||lo.includes(r[1]))).map(r=>r.slice(2)),
+ add=(rows,k)=>{const m=new Map();for(const r of pick(rows)){const o=m.get(r[0]);if(o)for(let i=k;i<r.length;i++)o[i]+=r[i];else m.set(r[0],r)}return[...m.values()]};
+ return`<Report xmlns="x">${table('tblYvsY','m',add(D.main,2),2)}${table('tblMonth','t',add(D.months,1),1)}</Report>`};
+window.fetch=async(u,o)=>new Response(String(u).includes('.asmx')?filters():report(new URLSearchParams(String(u).split('&').slice(1).join('&')+'&'+((o&&o.body)||''))),{headers:{'Content-Type':'text/xml'}})})();
+</script>
+<script type="application/json" id="config">{"before": "FY{P_FiscalYear1:yy} to date", "notes": "Demo with invented data. Last year means 1 April to the same day.", "blocks": [{"type": "bridge"}, {"type": "compare"}, {"type": "scatter", "title": "Margin rate against growth", "x": {"value": "change(sales, sales_ltd)", "label": "Sales change against last year", "type": "percent"}, "y": {"value": "margin/sales", "label": "Margin rate", "type": "percent"}, "size": "sales", "sizeLabel": "sales"}, {"type": "trend", "title": "Sales month by month", "data": "months", "x": "month", "lines": [{"value": "now", "label": "FY{P_FiscalYear2:yy}"}, {"value": "before", "label": "FY{P_FiscalYear1:yy}", "role": "before"}]}, {"type": "table", "groups": [{"label": "Sales", "columns": [{"value": "sales", "label": "FY{P_FiscalYear2:yy}", "type": "money"}, {"value": "sales_ltd", "label": "FY{P_FiscalYear1:yy} to date", "type": "money"}, {"calc": "sales-sales_ltd", "label": "Difference", "type": "number"}, {"calc": "change(sales, sales_ltd)", "label": "Change", "type": "percent", "bar": true}]}, {"label": "Budget", "columns": [{"value": "budget", "label": "To date", "type": "money"}, {"calc": "sales/budget", "label": "Achieved", "type": "percent", "only": "budget"}]}, {"label": "Margin", "columns": [{"value": "margin", "label": "FY{P_FiscalYear2:yy}", "type": "money"}, {"value": "margin_ltd", "label": "FY{P_FiscalYear1:yy} to date", "type": "money"}, {"calc": "margin/sales", "label": "Rate", "type": "percent"}]}, {"label": "Units", "open": false, "columns": [{"value": "units", "label": "FY{P_FiscalYear2:yy}", "type": "number"}, {"value": "units_ltd", "label": "FY{P_FiscalYear1:yy} to date", "type": "number"}]}]}], "title": "Sales Year vs Year by Item Category", "beforeText": "at this point last year", "tiles": [{"label": "Gross margin", "value": "margin", "before": "margin_ltd", "type": "money"}, {"label": "Margin rate", "value": "margin/sales", "before": "margin_ltd/sales_ltd", "type": "percent"}, {"label": "Units sold", "value": "units", "before": "units_ltd", "type": "number"}, {"label": "Average sale per unit", "value": "sales/units", "before": "sales_ltd/units_ltd", "type": "money"}, {"label": "Budget achieved", "value": "sales/budget", "type": "percent", "only": "budget", "target": 1, "none": "No budget entered for this selection"}], "now": "FY{P_FiscalYear2:yy}", "item": {"id": "code", "name": "name", "one": "category", "many": "categories"}, "context": "{P_Company}   ·   {P_Location}   ·   up to {P_AsOfDate}", "measures": [{"label": "Sales", "verb": "are", "now": "sales", "before": "sales_ltd", "whole": "sales_ly", "wholeText": "full-year FY{P_FiscalYear1:yy}", "type": "money"}, {"label": "Margin", "now": "margin", "before": "margin_ltd", "whole": "margin_ly", "wholeText": "full-year FY{P_FiscalYear1:yy}", "type": "money"}, {"label": "Units sold", "verb": "are", "now": "units", "before": "units_ltd", "whole": "units_ly", "wholeText": "full-year FY{P_FiscalYear1:yy}", "type": "number"}], "data": {"main": {"element": "tblYvsY", "row": "tblYvsY_Details", "columns": {"code": {"cell": "mD0", "type": "text"}, "name": {"cell": "mD1", "type": "text"}, "sales_ly": {"cell": "mD2", "type": "money", "total": "mT2"}, "sales": {"cell": "mD3", "type": "money", "total": "mT3"}, "sales_ltd": {"cell": "mD4", "type": "money", "total": "mT4"}, "budget": {"cell": "mD5", "type": "money", "total": "mT5"}, "margin_ly": {"cell": "mD6", "type": "money", "total": "mT6"}, "margin": {"cell": "mD7", "type": "money", "total": "mT7"}, "margin_ltd": {"cell": "mD8", "type": "money", "total": "mT8"}, "units_ly": {"cell": "mD9", "type": "number", "total": "mT9"}, "units": {"cell": "mD10", "type": "number", "total": "mT10"}, "units_ltd": {"cell": "mD11", "type": "number", "total": "mT11"}}}, "months": {"element": "tblMonth", "row": "tblMonth_Details", "columns": {"month": {"cell": "tD0", "type": "date"}, "now": {"cell": "tD1", "type": "money", "total": "tT1"}, "before": {"cell": "tD2", "type": "money", "total": "tT2"}}}}, "reportPath": "/Demo/Sales Year vs Year", "source": {"title": "Sales Year vs Year by Item Category", "context": "{P_Company}   ·   {P_Location}   ·   up to {P_AsOfDate}", "now": "FY{P_FiscalYear2:yy}", "before": "FY{P_FiscalYear1:yy} to date", "beforeText": "at this point last year", "notes": "Demo with invented data. Last year means 1 April to the same day.", "data": {"main": {"table": "tblYvsY", "columns": {"code": {"from": "ICAT", "type": "text"}, "name": {"from": "ICAT_Description", "type": "text"}, "sales_ly": {"from": "FY1_Amount", "type": "money"}, "sales": {"from": "FY2_Amount", "type": "money"}, "sales_ltd": {"from": "LFL_FY1_Amount", "type": "money"}, "budget": {"from": "Budget_To_Date", "type": "money"}, "margin_ly": {"from": "FY1_Margin", "type": "money"}, "margin": {"from": "FY2_Margin", "type": "money"}, "margin_ltd": {"from": "LFL_FY1_Margin", "type": "money"}, "units_ly": "FY1_Qty", "units": "FY2_Qty", "units_ltd": "LFL_FY1_Qty"}}, "months": {"table": "tblMonth", "columns": {"month": {"from": "Month_Start", "type": "date"}, "now": {"from": "FY2_Amount", "type": "money"}, "before": {"from": "FY1_Amount", "type": "money"}}}}, "item": {"id": "code", "name": "name", "one": "category", "many": "categories"}, "measures": [{"label": "Sales", "verb": "are", "now": "sales", "before": "sales_ltd", "whole": "sales_ly", "wholeText": "full-year FY{P_FiscalYear1:yy}"}, {"label": "Margin", "now": "margin", "before": "margin_ltd", "whole": "margin_ly", "wholeText": "full-year FY{P_FiscalYear1:yy}"}, {"label": "Units sold", "verb": "are", "now": "units", "before": "units_ltd", "whole": "units_ly", "wholeText": "full-year FY{P_FiscalYear1:yy}"}], "tiles": [{"label": "Gross margin", "value": "margin", "before": "margin_ltd", "type": "money"}, {"label": "Margin rate", "value": "margin/sales", "before": "margin_ltd/sales_ltd", "type": "percent"}, {"label": "Units sold", "value": "units", "before": "units_ltd"}, {"label": "Average sale per unit", "value": "sales/units", "before": "sales_ltd/units_ltd", "type": "money"}, {"label": "Budget achieved", "value": "sales/budget", "type": "percent", "only": "budget", "target": 1, "none": "No budget entered for this selection"}], "blocks": [{"type": "bridge"}, {"type": "compare"}, {"type": "scatter", "title": "Margin rate against growth", "x": {"value": "change(sales, sales_ltd)", "label": "Sales change against last year", "type": "percent"}, "y": {"value": "margin/sales", "label": "Margin rate", "type": "percent"}, "size": "sales", "sizeLabel": "sales"}, {"type": "trend", "title": "Sales month by month", "data": "months", "x": "month", "lines": [{"value": "now", "label": "FY{P_FiscalYear2:yy}"}, {"value": "before", "label": "FY{P_FiscalYear1:yy}", "role": "before"}]}, {"type": "table", "groups": [{"label": "Sales", "columns": [{"value": "sales", "label": "FY{P_FiscalYear2:yy}"}, {"value": "sales_ltd", "label": "FY{P_FiscalYear1:yy} to date"}, {"calc": "sales-sales_ltd", "label": "Difference"}, {"calc": "change(sales, sales_ltd)", "label": "Change", "type": "percent", "bar": true}]}, {"label": "Budget", "columns": [{"value": "budget", "label": "To date"}, {"calc": "sales/budget", "label": "Achieved", "type": "percent", "only": "budget"}]}, {"label": "Margin", "columns": [{"value": "margin", "label": "FY{P_FiscalYear2:yy}"}, {"value": "margin_ltd", "label": "FY{P_FiscalYear1:yy} to date"}, {"calc": "margin/sales", "label": "Rate", "type": "percent"}]}, {"label": "Units", "open": false, "columns": [{"value": "units", "label": "FY{P_FiscalYear2:yy}"}, {"value": "units_ltd", "label": "FY{P_FiscalYear1:yy} to date"}]}]}]}}</script>
+<script type="module">
+// The HTML report engine. One file for every HTML report: a report only brings its settings (the JSON in #config, written
+// by app/htmlreport.py from the designer's *.page.json). Runs on the report server itself, so the reader's own Windows
+// sign-in and report permissions apply. No libraries, nothing loaded from the internet.
+const CFG=JSON.parse(document.getElementById('config').textContent);
+const RS='/ReportServer', NS='http://schemas.microsoft.com/sqlserver/reporting/2010/03/01/ReportServer';
+
+// ---------------------------------------------------------------- helpers
+const $=id=>document.getElementById(id);
+const SVG='http://www.w3.org/2000/svg', SVGTAGS=new Set('svg g rect line path circle text title'.split(' '));
+function el(tag,at={},...kids){const e=SVGTAGS.has(tag)?document.createElementNS(SVG,tag):document.createElement(tag);
+  for(const[k,v]of Object.entries(at)){if(v==null||v===false)continue;if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v)}
+  e.append(...kids.flat().filter(k=>k!=null));return e}
+const REP=window.__report={state:'loading',errors:[]};          // read by the platform's automatic page check
+addEventListener('error',e=>REP.errors.push(String(e.message)));
+addEventListener('unhandledrejection',e=>REP.errors.push(String(e.reason&&e.reason.message||e.reason)));
+const full=n=>n==null?'–':Math.round(n).toLocaleString('en-US').replace(/^-0$/,'0');
+function short(n){if(n==null)return'–';const a=Math.abs(n),f=(d,s,p)=>(n/d).toLocaleString('en-US',{maximumFractionDigits:p,minimumFractionDigits:p})+s;
+  return a>=1e9?f(1e9,'B',2):a>=1e6?f(1e6,'M',1):a>=1e4?f(1e3,'K',0):a>=1e3?f(1e3,'K',1):a<10&&a%1?n.toFixed(1):full(n)}
+const axis=n=>short(n).replace(/\.0+(?=[BMK])|(\.\d)0(?=B)/,'$1');
+const pct=(x,d=1)=>x==null?'–':(x*100).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})+'%';
+const chg=(b,l)=>b!=null&&l>0?(b-l)/l:null;
+const day=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3]).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'}):s||''};
+const fmt=(v,t,brief)=>v==null||v===''?'–':t==='percent'?pct(v):t==='date'?day(v):t==='text'?String(v):t==='decimal'?v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):brief?short(v):full(v);
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+function ticks(lo,hi,n=5){if(!(hi>lo))return[lo];const raw=(hi-lo)/n,p=10**Math.floor(Math.log10(raw)),s=[1,2,2.5,5,10].map(x=>x*p).find(x=>x>=raw*.999),o=[];
+  for(let t=Math.ceil(lo/s-1e-6)*s;t<=hi+s*1e-6;t+=s)o.push(Math.abs(t)<s*1e-6?0:t);return o}
+const clip=(t,w)=>{const n=Math.max(3,Math.floor(w/6.5));return t.length>n?t.slice(0,n-1).trimEnd()+'…':t};
+function wrapText(t,w){const o=[''];for(const word of t.split(' ')){const i=o.length-1;if((o[i]+' '+word).trim().length*6.4>w&&o[i])o.push(word);else o[i]=(o[i]+' '+word).trim()}
+  const r=o.slice(0,2);if(o.length>2)r[1]+=' …';return r.map(s=>clip(s,w+6))}
+const cap=s=>s&&s[0].toUpperCase()+s.slice(1);
+
+// small calculator for tiles and columns: names of columns, numbers, + - * / ( ) and change(now, before)
+const parsed=new Map();
+function compile(src){
+  if(parsed.has(src))return parsed.get(src);
+  const tk=src.match(/[A-Za-z_]\w*|\d+(?:\.\d+)?|[-+*/(),]/g)||[];let i=0;
+  const no=()=>{throw Error(`Cannot read the calculation "${src}"`)}, eat=c=>{if(tk[i]!==c)no();i++};
+  const bin=(f,a,b)=>g=>{const x=a(g),y=b(g);return x==null||y==null?null:f(x,y)};
+  const atom=()=>{const t=tk[i++]||'';
+    if(t==='('){const e=add();eat(')');return e}
+    if(t==='-'){const e=atom();return g=>{const x=e(g);return x==null?null:-x}}
+    if(/^\d/.test(t))return()=>+t;
+    if(t==='change'&&tk[i]==='('){i++;const a=add();eat(',');const b=add();eat(')');return bin(chg,a,b)}
+    if(/^[A-Za-z_]/.test(t))return g=>g(t);
+    no()};
+  const mul=()=>{let a=atom();while(tk[i]==='*'||tk[i]==='/'){const op=tk[i++],b=atom();a=bin(op==='*'?(x,y)=>x*y:(x,y)=>y===0?null:x/y,a,b)}return a};
+  const add=()=>{let a=mul();while(tk[i]==='+'||tk[i]==='-'){const op=tk[i++],b=mul();a=bin(op==='+'?(x,y)=>x+y:(x,y)=>x-y,a,b)}return a};
+  const e=add();if(i<tk.length)no();parsed.set(src,e);return e}
+const sum=(rs,k)=>{let t=0,any=false;for(const r of rs)if(r[k]!=null){t+=r[k];any=true}return any?t:null};
+const calcRow=(src,r)=>compile(src)(k=>r[k]);
+const calc=(src,rs)=>compile(src)(k=>k==='count'?items(rs).length:sum(rs,k));
+const num=(src,rs)=>src?calc(src,rs)??0:0;
+
+// ---------------------------------------------------------------- filters: the report's own parameters
+let P=[], V={}, shownKey=null, job=null, CTX={};
+const byName=n=>P.find(p=>p.name===n);
+const visible=()=>P.filter(p=>p.visible);
+function readHash(){for(const[k,v]of new URLSearchParams(location.hash.slice(1)))V[k]=k in V?[].concat(V[k],v):v}
+function writeHash(){const h=new URLSearchParams();
+  for(const p of visible()){const v=V[p.name];if(v==null||(p.type==='DateTime'&&v===p.dated))continue;[].concat(v).forEach(x=>h.append(p.name,x))}
+  history.replaceState(null,'','#'+h)}
+function values(all){const o=[];
+  for(const p of visible()){const v=V[p.name];
+    if(v==null){if(all&&p.nullable&&!p.multi&&!p.def.length)o.push([p.name+':isnull','true']);continue}
+    if(p.type==='DateTime'&&v===p.dated)continue;                 // the report's own default, e.g. today
+    [].concat(v).forEach(x=>o.push([p.name,x]))}
+  return o}
+const url=extra=>`${RS}?${encodeURIComponent(CFG.reportPath)}&rs:Command=Render${extra}${values(true).map(([k,v])=>`&${k}=${encodeURIComponent(v)}`).join('')}`;
+const ready=()=>P.length>0&&visible().every(p=>{const v=V[p.name];return p.multi?(v?v.length>0:p.def.length>0):(v!=null&&(v!==''||p.blank))||p.nullable});
+const usDate=s=>{const m=/^(\d\d?)\/(\d\d?)\/(\d{4})/.exec(s||'');return m?`${m[3]}-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`:/^\d{4}-\d\d-\d\d/.test(s||'')?s.slice(0,10):null};
+async function askParams(){
+  const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  const sent=P.length?values():Object.entries(V).flatMap(([k,v])=>[].concat(v).map(x=>[k,x]));
+  const body=`<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><GetItemParameters xmlns="${NS}"><ItemPath>${esc(CFG.reportPath)}</ItemPath><ForRendering>true</ForRendering><Values>${sent.map(([k,v])=>`<ParameterValue><Name>${esc(k)}</Name><Value>${esc(v)}</Value></ParameterValue>`).join('')}</Values></GetItemParameters></soap:Body></soap:Envelope>`;
+  const r=await fetch(`${RS}/ReportService2010.asmx`,{method:'POST',credentials:'include',headers:{'Content-Type':'text/xml; charset=utf-8','Accept-Language':'en-US',SOAPAction:`"${NS}/GetItemParameters"`},body});
+  const x=new DOMParser().parseFromString(await r.text(),'text/xml');
+  if(!r.ok)throw Error(r.status===401?'You do not have access to this report.':(x.querySelector('faultstring')?.textContent.split('--->')[0]||`The report server answered ${r.status}.`));
+  const all=(e,n)=>[...e.getElementsByTagNameNS(NS,n)], t=(e,n)=>[...e.children].find(c=>c.localName===n)?.textContent;
+  P=all(x,'ItemParameter').map(e=>{
+    const type=t(e,'ParameterTypeName'), p={name:t(e,'Name'),type,label:(t(e,'Prompt')||'').trim(),multi:t(e,'MultiValue')==='true',nullable:t(e,'Nullable')==='true',blank:t(e,'AllowBlank')==='true',
+      options:all(e,'ValidValue').map(v=>({value:t(v,'Value')??'',label:(t(v,'Label')||t(v,'Value')||'').trim()})),
+      deps:all(e,'Dependency').map(d=>d.textContent), def:[...(all(e,'DefaultValues')[0]?.children||[])].map(v=>v.textContent)};
+    p.visible=t(e,'PromptUser')!=='false'&&!!p.label;
+    if(type==='Boolean'&&!p.options.length)p.options=[{value:'True',label:'Yes'},{value:'False',label:'No'}];
+    if(type==='DateTime'&&!p.options.length){p.def=p.def.map(usDate).filter(Boolean);p.dated=p.def[0]}
+    return p})}
+async function loadParams(){
+  try{await askParams()}catch(e){if(P.length||!Object.keys(V).length)throw e;V={};await askParams()}      // a stale link must not lock the page
+  for(const p of P){
+    let v=V[p.name];if(!p.visible){delete V[p.name];continue}
+    const ok=x=>!p.options.length||p.options.some(o=>o.value===x);
+    if(p.multi){if(v!=null){v=[].concat(v).filter(ok);V[p.name]=v.length&&!(p.options.length&&v.length===p.options.length&&p.def.length===v.length)?v:null}}
+    else{if(Array.isArray(v))v=v[0];if(v==null||!ok(v))v=p.def.length&&ok(p.def[0])?p.def[0]:null;V[p.name]=v}}}
+const feeds=n=>P.filter(p=>p.deps.includes(n));
+async function changed(p){        // a choice other lists depend on: refresh those lists, keep their value where it still exists
+  const down=new Set(), walk=n=>feeds(n).forEach(d=>{if(!down.has(d)){down.add(d);walk(d.name)}});walk(p.name);
+  const was=[...down].filter(d=>d.visible).map(d=>[d.name,V[d.name]]);
+  if(was.length){
+    was.forEach(([n])=>V[n]=null);drawFilters();if(!await params())return;
+    let again=false;
+    for(const[n,v]of was){const q=byName(n);if(v!=null&&q&&[].concat(v).every(x=>!q.options.length||q.options.some(o=>o.value===x))){V[n]=v;if(feeds(n).some(d=>d.visible))again=true}}
+    if(again)await params()}
+  drawFilters();if(!data){if(ready())run();else ask()}}
+function ask(){const p=visible().find(p=>!p.multi&&V[p.name]==null&&!p.nullable);REP.state='choose';REP.missing=p?.name;
+  say(p?`Choose ${/^[aeiou]/i.test(p.label)?'an':'a'} ${p.label.toLowerCase()} to ${visible().some(q=>!q.multi&&V[q.name]!=null&&q.options.length)?'continue':'start'}.`:'Select Show report to load the figures.')}
+async function params(){$('progress').classList.add('on');
+  try{await loadParams();drawFilters();return true}
+  catch(e){REP.state='error';REP.message=e.message;say(`The filters could not be loaded. ${e.message}`,true,()=>params().then(ok=>ok&&(ready()?run():ask())));return false}
+  finally{if(!job)$('progress').classList.remove('on')}}
+const closePops=()=>document.querySelectorAll('.pop').forEach(p=>{p.parentNode.querySelector('button').setAttribute('aria-expanded','false');p.remove()});
+addEventListener('pointerdown',e=>{if(!e.target.closest('.pick'))closePops()});
+function pick(p){
+  const n=p.options.length, cur=p.multi?(V[p.name]||p.def):V[p.name], label=x=>p.options.find(o=>o.value===x)?.label;
+  const text=(p.multi?(!n||!cur.length?null:cur.length===n?'All':cur.length===1?label(cur[0]):`${cur.length} selected`):label(cur))||'Choose';
+  const box=el('div',{class:'pick','data-p':p.name}), btn=el('button',{type:'button','aria-haspopup':'listbox','aria-expanded':'false',title:text,onclick:()=>box.querySelector('.pop')?closePops():open()},el('small',{},p.label),el('b',{},text));
+  function open(){
+    closePops();btn.setAttribute('aria-expanded','true');
+    const many=n>8, sel=new Set(p.multi&&cur.length<n?cur:[]), list=el('div',{class:'opts',role:'listbox','aria-multiselectable':p.multi?'true':null}), q=el('input',{type:'search',placeholder:'Type to search','aria-label':`Search ${p.label}`});
+    const draw=()=>list.replaceChildren(...p.options.filter(o=>o.label.toLowerCase().includes(q.value.trim().toLowerCase())).slice(0,400).map(o=>{const on=p.multi?sel.has(o.value):cur===o.value;
+      return el('button',{type:'button',class:'opt',role:'option','aria-selected':String(on),onclick(){
+        if(!p.multi){closePops();btn.focus();V[p.name]=o.value;return changed(p)}
+        const at=list.scrollTop,i=[...list.children].indexOf(this);sel.has(o.value)?sel.delete(o.value):sel.add(o.value);draw();list.scrollTop=at;list.children[i]?.focus({preventScroll:true})}},el('i',{},on?'✓':''),o.label)}));
+    const apply=()=>{closePops();V[p.name]=sel.size&&sel.size<n?[...sel]:p.def.length===n?null:p.options.map(o=>o.value);changed(p)};
+    const pop=el('div',{class:'pop'},many?q:null,list,p.multi?el('div',{class:'popfoot'},el('button',{type:'button',onclick(){sel.clear();draw()}},'Clear (all)'),el('button',{type:'button',onclick:apply},'Apply')):null);
+    q.addEventListener('input',draw);
+    pop.addEventListener('keydown',e=>{const o=[...list.children],i=o.indexOf(document.activeElement);
+      if(e.key==='ArrowDown'){e.preventDefault();o[Math.min(i+1,o.length-1)]?.focus()}
+      if(e.key==='ArrowUp'){e.preventDefault();(i>0?o[i-1]:many?q:o[0])?.focus()}
+      if(e.key==='Escape'){e.stopPropagation();closePops();btn.focus()}});
+    draw();box.append(pop);const r=pop.getBoundingClientRect();if(r.right>innerWidth-8)pop.style.left=`${innerWidth-8-r.right}px`;
+    (many?q:list.querySelector('[aria-selected=true]')||list.firstChild)?.focus();list.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'})}
+  box.append(btn);return box}
+function field(p){
+  const t=p.type==='DateTime'?'date':p.type==='Integer'||p.type==='Float'?'number':'text';
+  return el('label',{class:'date','data-p':p.name},el('small',{},p.label),el('input',{type:p.multi?'text':t,step:p.type==='Float'?'any':null,value:p.multi?(V[p.name]||p.def).join(', '):V[p.name],placeholder:p.nullable?'Any':null,
+    onchange(){const v=this.value.trim();V[p.name]=p.multi?(v?v.split(/\s*,\s*/):null):v===''&&!p.blank?null:v;changed(p)}}))}
+function drawFilters(){
+  const ok=ready(), dirty=JSON.stringify(values(true))!==shownKey;
+  $('filters').replaceChildren(...visible().map(p=>p.options.length||(p.type==='String'&&p.deps.length)?pick(p):field(p)),el('button',{class:'go',type:'button',id:'go',disabled:!ok||!dirty,onclick:run},'Show report'));
+  for(const[id,f]of[['aClassic',''],['aXls','&rs:Format=EXCELOPENXML'],['aPdf','&rs:Format=PDF']]){const a=$(id);a.style.visibility=ok?'':'hidden';a.href=url(f)}}
+// "{P_Company}" in a text becomes the chosen label; {P_Year:yy} its last two digits; {P_Company:code} the raw value
+const tx=s=>(s||'').replace(/\{(\w+)(?::(\w+))?\}/g,(m,n,f)=>{
+  const p=byName(n);if(!p)return m;const v=V0[n]??(p.multi?p.def:null), lab=x=>p.type==='DateTime'?day(x):p.options.find(o=>o.value===x)?.label||x;
+  if(f==='yy')return String(v??'').slice(-2);
+  if(f==='code')return[].concat(v??'').join(', ');
+  if(p.multi)return!v||v.length===p.options.length?`All (${p.label.toLowerCase()})`:v.length<=2?v.map(lab).join(', '):`${v.length} selected (${p.label.toLowerCase()})`;
+  return v==null?'any':lab(v)});
+
+// ---------------------------------------------------------------- data
+let data=null, V0={};                        // data: {table: {rows, totals}}; V0: the filters the shown figures belong to
+function readTable(x,t){
+  const root=x.getElementsByTagNameNS('*',t.element)[0];if(!root)throw Error('The report came back in an unexpected layout.');
+  const conv=(v,type)=>v==null||v===''?null:type==='text'||type==='date'?v.trim():isNaN(v)?null:Number(v), cols=Object.entries(t.columns), rows=[], seen=new Map();
+  (function walk(e,above){                   // a detail row also gets the cells of the groups it sits in
+    const own=e===root?{}:{...above};
+    for(const a of e.attributes){if(e!==root)own[a.localName]=a.value;if(e.localName!==t.row&&!seen.has(a.localName))seen.set(a.localName,a.value)}
+    if(e!==root&&e.localName===t.row){rows.push(Object.fromEntries(cols.map(([k,c])=>[k,conv(own[c.cell],c.type)])));return}
+    for(const c of e.children)walk(c,own)})(root,{});
+  const totals={};for(const[k,c]of cols)if(c.total&&seen.has(c.total)){const v=conv(seen.get(c.total),'number');if(v!=null)totals[k]=v}
+  return{rows,totals}}
+async function loadData(signal){
+  const u=url('&rs:Format=XML&rs:ClearSession=true'), cut=u.indexOf('&');
+  const r=await(u.length<1900?fetch(u,{credentials:'include',signal}):fetch(u.slice(0,cut),{method:'POST',credentials:'include',signal,headers:{'Content-Type':'application/x-www-form-urlencoded'},body:u.slice(cut+1)}));
+  const text=await r.text();
+  if(!r.ok||/^\s*<(!doctype )?html/i.test(text)){
+    if(r.status===401)throw Error('You do not have access to this report.');
+    const b=new DOMParser().parseFromString(text,'text/html');b.querySelectorAll('style,script,a').forEach(e=>e.remove());
+    throw Error((b.body.textContent.split('Reporting Services Error').pop().replace(/\s+/g,' ').trim()||`The report server answered ${r.status}.`).slice(0,400))}
+  const x=new DOMParser().parseFromString(text,'text/xml'), out={};for(const[n,t]of Object.entries(CFG.data))out[n]=readTable(x,t);return out}
+function say(text,err,retry){const m=$('msg');m.hidden=!text;m.className='msg'+(err?' err':'');m.replaceChildren(el('span',{},text||''),...(retry?[el('button',{onclick:retry},'Try again')]:[]))}
+async function run(){
+  job?.abort();const me=job=new AbortController(), key=JSON.stringify(values(true)), t0=Date.now(), used=structuredClone(V);
+  shownKey=key;drawFilters();writeHash();REP.state='loading';$('main').classList.add('stale');$('progress').classList.add('on');
+  const tick=()=>say(`Reading live data… ${Math.round((Date.now()-t0)/1000)}s`+(Date.now()-t0>12000?'. Larger selections can take up to a minute.':''));tick();const timer=setInterval(tick,1000);
+  try{
+    const d=await loadData(me.signal);if(me!==job)return;
+    V0=used;CTX={secs:(Date.now()-t0)/1000,at:new Date()};data=d;
+    ROWS=d.main.rows.map(r=>({...r,_id:ITEM?String(r[ITEM.id]??''):'',_n:ITEM?String(r[ITEM.name]??r[ITEM.id]??'').trim()||'(no name)':''}));
+    shortNames();if(!ROWS.some(r=>r._id===UI.focus))UI.focus=null;UI.all=false;UI.page=1;REP.rows=ROWS.length;
+    if(ROWS.length){say('');$('main').hidden=false;render();REP.state='ready'}else{$('main').hidden=true;REP.state='empty';say('Nothing found for this selection.')}}
+  catch(e){if(e.name==='AbortError')return;shownKey=null;drawFilters();REP.state='error';REP.message=e.message;say(`The report could not be loaded. ${e.message}`,true,run)}
+  finally{clearInterval(timer);if(me===job){job=null;$('main').classList.remove('stale');$('progress').classList.remove('on')}}}
+
+// ---------------------------------------------------------------- shared drawing
+const ITEM=CFG.item, MEAS=CFG.measures, TABLE=CFG.blocks.find(b=>b.type==='table');
+const UI={measure:0,focus:null,all:false,page:1,q:'',sort:null,open:new Set(TABLE.groups.map((g,i)=>g.open===false?-1:i))};
+let ROWS=[],PRINT=false;
+const focused=()=>UI.focus==null?ROWS:ROWS.filter(r=>r._id===UI.focus);
+const memo=new WeakMap();
+function items(rs){            // one entry per item, its rows added up
+  if(!ITEM)return rs;if(memo.has(rs))return memo.get(rs);
+  const m=new Map();for(const r of rs){let g=m.get(r._id);if(!g)m.set(r._id,g=[]);g.push(r)}
+  const out=[...m.values()].map(g=>{const o={_id:g[0]._id,_n:g[0]._n};for(const[k,c]of Object.entries(CFG.data.main.columns))o[k]=c.type==='text'||c.type==='date'?g[0][k]:sum(g,k);return o});
+  memo.set(rs,out);return out}
+// one giant next to bars too small to read: the platform's page check reports it
+const flat=v=>{const s=[...v].sort((a,b)=>b-a);return s.length>4&&s[0]>0&&s[s.length>>1]/s[0]<.02?1:null};
+// a code such as "100|124" only exists to keep rows apart; readers don't need to see it
+const codeOf=r=>ITEM.id!==ITEM.name&&!r._id.includes('|')?r._id:null;
+// "Bedding · DECORATION" is "Bedding" in a chart, unless there are two different Beddings
+let SHORT=new Map();
+function shortNames(){const by=new Map(),cut=n=>n.split(' · ')[0];for(const r of ROWS){const k=cut(r._n);by.set(k,(by.get(k)||new Set()).add(r._id))}
+  SHORT=new Map(ROWS.map(r=>[r._id,by.get(cut(r._n)).size===1?cut(r._n):r._n]))}
+const nick=r=>SHORT.get(r._id)||r._n;
+const one=()=>ITEM?.one||'row', many=()=>ITEM?.many||'rows', an=w=>(/^[aeiou]/i.test(w)?'an ':'a ')+w;
+const setFocus=c=>{if(!ITEM)return;UI.focus=UI.focus===c?null:c;hideTip();render()};
+const dim=id=>UI.focus!=null&&UI.focus!==id?' dim':'';
+const M=()=>MEAS[UI.measure], now=r=>r[M().now]||0, bef=r=>r[M().before]||0, upGood=m=>m.goodWhen!=='down';
+// an amount where less is better (old stock, overdue) is drawn in the warm accent, everywhere on the page
+const warm=()=>!M().before&&!upGood(M()), tone=()=>warm()?'var(--hot)':'var(--now)', tone2=()=>warm()?'var(--hot2)':'var(--now2)';
+const own=v=>Array.isArray(v)?v[UI.measure]:v, bucket=k=>own(k.value),       // a list holds one entry per measure
+   part=x=>pct(x,x>0&&x<.1?1:0);
+const hideTip=()=>{$('tip').hidden=true};
+function tipAt(title,lines,x,y){
+  const t=$('tip');t.replaceChildren(el('strong',{},title),...lines.map(([k,v])=>el('div',{},el('span',{},k),el('b',{},v))));t.hidden=false;
+  const w=t.offsetWidth,h=t.offsetHeight;t.style.left=Math.max(8,Math.min(innerWidth-w-8,x+w+24>innerWidth?x-w-16:x+16))+'px';t.style.top=Math.max(8,Math.min(innerHeight-h-8,y+16))+'px'}
+function tipOf(r){
+  const m=M(),b=now(r),o=[[`${m.label} ${tx(CFG.now)}`.trim(),fmt(b,m.type)]];
+  if(m.before){const l=bef(r);o.push([cap(tx(CFG.before)),fmt(l,m.type)],['Difference',fmt(b-l,m.type)],['Change',pct(chg(b,l))])}
+  else if(m.whole){const a=r[m.whole]||0;o.push([cap(tx(m.wholeText)),fmt(a,m.type)],['Share',pct(a>0?b/a:null)])}
+  for(const t of CFG.tiles)if(t.type==='percent'&&!t.only&&!/\bcount\b/.test(t.value))o.push([tx(t.label),pct(calcRow(t.value,r))]);return o}
+function mark(r,label,lines,...k){
+  const g=el('g',{class:'mark'+dim(r._id),tabindex:0,role:'button','aria-label':label},...k), show=(x,y)=>tipAt(r._n,lines(r),x,y);
+  g.addEventListener('pointermove',e=>show(e.clientX,e.clientY));g.addEventListener('pointerleave',hideTip);g.addEventListener('blur',hideTip);
+  g.addEventListener('focus',()=>{if(g.matches(':focus-visible')){const b=g.getBoundingClientRect();show(b.left+b.width/2,b.top+b.height/2)}});
+  g.addEventListener('click',()=>setFocus(r._id));g.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setFocus(r._id)}});return g}
+const aria=r=>`${r._n}: ${fmt(now(r),M().type,true)}`+(M().before?`, ${pct(chg(now(r),bef(r)))} against ${tx(CFG.before)}`:'');
+function delta(x,good,unit){
+  if(x==null)return el('span',{},'no comparison');const flat=Math.abs(x)<.0005;
+  return el('span',{class:flat||good==='none'?null:(x>0)===(good!=='down')?'good':'bad'},`${flat?'':x>0?'▲ ':'▼ '}${unit==='pt'?Math.abs(x*100).toFixed(1)+' pts':pct(Math.abs(x))}`)}
+const AGE=n=>[...({2:[1],3:[0,3],4:[0,2,4],5:[0,1,3,4]}[n]||[0,1,2,3,4]).map(i=>`var(--a${i})`),'var(--hot)'];   // blue, newest to older; the oldest in the accent
+function card(title,sub,legend,...kids){
+  return el('section',{class:'card'},el('header',{},el('div',{},el('h2',{},title),sub?el('p',{},sub):null),
+    legend?el('div',{class:'legend'},...legend.map(([c,t,dot])=>el('span',{class:dot?'dot':null,style:`--c:${c}`},t))):null),...kids)}
+// the first `top` items (or all, after "Show all"), always including the focused one
+function topList(all,top){
+  const more=el('button',{class:'more',type:'button',onclick(){UI.all=!UI.all;render()}},UI.all?`Show the top ${top}`:all.length>200?'Show the top 200':`Show all ${all.length}`);more.hidden=all.length<=top;
+  const rs=UI.all?all.slice(0,200):all.slice(0,top), f=UI.focus!=null&&!rs.some(r=>r._id===UI.focus)&&all.find(r=>r._id===UI.focus);
+  return{more,rs:f?[...rs,f]:rs}}
+
+// ---------------------------------------------------------------- headline, track, tiles
+function hero(){
+  const rs=focused(),m=M(),f=UI.focus!=null?items(rs)[0]:null,b=num(m.now,rs),l=m.before?num(m.before,rs):null,c=m.before?chg(b,l):null,is=m.verb||'is',h=CFG.headline;
+  $('ctx').textContent=tx(CFG.context);$('chip').hidden=!f;$('chip').textContent=f?`${clip(f._n,230)}  ✕`:'';if(f)$('chip').setAttribute('aria-label',`Stop focusing on ${f._n}`);
+  const subj=f?`${f._n} ${m.label.toLowerCase()}`:m.label, than=tx(CFG.beforeText);
+  let t;
+  if(h?.share&&!UI.measure){const x=calc(h.share,rs);t=`${f?f._n+': ':''}${pct(x,0)} ${tx(h.text)}`}
+  else if(m.before)t=c==null?`${subj} ${is} ${fmt(b,m.type,true)}, with nothing to compare`:Math.abs(c)<.0005?`${subj} ${is} level with ${than.replace(/^at /,'')}`:`${subj} ${is} ${pct(Math.abs(c))} ${c<0?'lower':'higher'} than ${than}`;
+  else if(m.whole&&num(m.whole,rs)>0)t=`${subj} ${is} ${part(b/num(m.whole,rs))} of ${tx(m.wholeText)}`;
+  else{const n=items(rs).length;t=`${subj} ${is} ${fmt(b,m.type,true)}`+(f||!ITEM?'':` across ${full(n)} ${n===1?one():many()}`)}
+  $('say').textContent=t;$('big').textContent=fmt(b,m.type,true);
+  $('bigsub').textContent=[m.label.toLowerCase(),CFG.now?`in ${tx(CFG.now)}`:null].filter(Boolean).join(' ')+(m.type==='money'?`, ${tx(CFG.currency)||'company currency'}`:'');
+  $('seg').hidden=MEAS.length<2;$('seg').replaceChildren(...MEAS.map((x,i)=>el('button',{type:'button','aria-pressed':String(i===UI.measure),onclick(){UI.measure=i;render()}},x.label)));
+  const age=CFG.blocks.find(b=>b.type==='ageing');
+  if(m.before)track(rs,b,l,m);else if(age&&(!UI.measure||Array.isArray(age.buckets[0].value)))segments(age.buckets.map(k=>[tx(k.label),num(bucket(k),rs)]),CFG.data.main.columns[bucket(age.buckets[0])].type);else if(m.whole)track(rs,b,null,m);else $('track').replaceChildren()}
+const onNavy=(at,t,o=1)=>{const e=el('text',at,t);e.style.fill=`rgba(255,255,255,${o})`;e.style.fontSize='13px';return e};
+function track(rs,b,l,m){            // the whole previous period is the track, now is the fill, the same point before is the pin
+  const a=m.whole?num(m.whole,rs):null,box=$('track'),W=box.clientWidth,y=m.before?26:4,H=y+44,top=Math.max(a||0,b,l,1),x=v=>Math.max(0,v/top)*W,h=16,right=x(l)>W*.6,f=v=>fmt(v,m.type,true),small=W<480,whole=tx(m.wholeText)||'the whole period before';
+  const s=el('svg',{height:H,viewBox:`0 0 ${W} ${H}`,role:'img','aria-label':m.before?`${f(b)} now, ${f(l)} ${tx(CFG.before)}`:`${f(b)} of ${f(a)}`});
+  s.append(el('rect',{x:0,y,width:a!=null?x(a):W,height:h,rx:8,fill:'rgba(255,255,255,.17)'}),el('rect',{x:0,y,width:Math.max(x(b),b>0?8:0),height:h,rx:8,fill:warm()?'#f47a3d':'#519ced'}));
+  if(l>0)s.append(el('rect',{x:Math.min(W-2.5,Math.max(0,x(l)-1.25)),y:y-8,width:2.5,height:h+16,rx:1,fill:'#fff'}),onNavy({x:Math.min(W,Math.max(0,x(l)+(right?-8:8))),y:y-10,'text-anchor':right?'end':'start'},`${f(l)} ${tx(CFG.before)}`));
+  if(a!=null){s.append(onNavy({x:0,y:y+h+22},a>0?`${part(b/a)} of ${whole}`:f(b),.95));if(!small)s.append(onNavy({x:W,y:y+h+22,'text-anchor':'end'},`${cap(whole)}: ${f(a)}`,.75))}
+  box.replaceChildren(s)}
+function segments(parts,type){       // one whole split into ordered parts, light (first) to dark (last)
+  const box=$('track'),W=box.clientWidth,tot=parts.reduce((t,p)=>t+Math.max(0,p[1]),0)||1,cols=[...({2:['#b6d5f8'],3:['#d3e5fb','#84b9f3'],4:['#d3e5fb','#84b9f3','#3f86dd']}[parts.length]||['#e3effd','#b6d5f8','#84b9f3','#519ced','#2f7fe0'].slice(0,parts.length-1)),'#f47a3d'];
+  const s=el('svg',{role:'img','aria-label':parts.map(p=>`${p[0]} ${pct(p[1]/tot,0)}`).join(', ')});let x=0,lx=0,ly=54;
+  parts.forEach(([n,v],i)=>{const w=Math.max(0,v)/tot*W,c=cols[i%cols.length],t=pct(Math.max(0,v)/tot,0);
+    if(w>.5){const g=el('g',{},el('rect',{x,y:2,width:Math.max(1,w-2),height:28,rx:4,fill:c}));if(w>t.length*8+14){const e=el('text',{x:x+8,y:21,class:'seglabel'},t);e.style.fill='#10203c';g.append(e)}
+      g.addEventListener('pointermove',e=>tipAt(n,[['Amount',fmt(v,type)],['Share',pct(v/tot)]],e.clientX,e.clientY));g.addEventListener('pointerleave',hideTip);s.append(g)}
+    x+=w;const lw=n.length*6.8+34;if(lx&&lx+lw>W){lx=0;ly+=20}const e=onNavy({x:lx+15,y:ly},n,.85);s.append(el('rect',{x:lx,y:ly-9,width:9,height:9,rx:3,fill:c}),e);lx+=lw});
+  s.setAttribute('height',ly+8);s.setAttribute('viewBox',`0 0 ${W} ${ly+8}`);box.replaceChildren(s)}
+function tiles(){
+  const rs0=focused();$('tiles').hidden=!CFG.tiles.length;$('tiles').style.setProperty('--n',CFG.tiles.length);
+  $('tiles').replaceChildren(...CFG.tiles.map(t=>{
+    const rs=t.only?rs0.filter(r=>r[t.only]!=null):rs0,v=rs.length?calc(t.value,rs):null,p=t.type==='percent',out=[];
+    if(v==null)out.push(tx(t.none)||'Not available for this selection');
+    else{
+      if(t.before){const o=calc(t.before,rs);out.push(delta(p?(o==null?null:v-o):chg(v,o),t.goodWhen,p?'pt':''),` from ${fmt(o,t.type,true)}`)}
+      else if(t.target!=null)out.push(el('span',{class:(v>=t.target)===(t.goodWhen!=='down')?'good':'bad'},v>=t.target?'▲ above':'▼ below'),` the target of ${fmt(t.target,t.type,true)}`);
+      if(t.of){const w=calc(t.of,rs),q=w>0?v/w:null;out.push(`${q==null?'–':part(q)} ${tx(t.ofText)||'of the total'}`,el('i',{class:'meter'},el('i',{style:`width:${Math.max(0,Math.min(1,q||0))*100}%;background:var(--${t.goodWhen==='down'?'hot':'now'})`})))}
+      if(t.only&&rs.length<rs0.length)out.push(`${out.length?', ':''}${items(rs).length} of ${items(rs0).length} ${many()}`);
+      if(t.note)out.push((out.length?'. ':'')+tx(t.note))}
+    return el('div',{class:'tile'},el('small',{},tx(t.label)),el('b',{},fmt(v,t.type,true)),el('p',{},...out))}))}
+
+// ---------------------------------------------------------------- blocks: each returns {node, draw, half}
+const bar=(x,y,w,h,end)=>{const r=Math.min(4,h,w/2);return end==='top'?`M${x} ${y+h}V${y+r}Q${x} ${y} ${x+r} ${y}H${x+w-r}Q${x+w} ${y} ${x+w} ${y+r}V${y+h}Z`:`M${x} ${y}H${x+w}V${y+h-r}Q${x+w} ${y+h} ${x+w-r} ${y+h}H${x+r}Q${x} ${y+h} ${x} ${y+h-r}Z`};
+const gridX=(s,ts,x,h,f)=>{for(const t of ts)s.append(el('line',{class:'grid',x1:x(t),x2:x(t),y1:0,y2:h-22}),el('text',{x:x(t),y:h-6,'text-anchor':'middle'},f(t)))};
+const gridY=(s,ts,y,a,b,f)=>{for(const t of ts)s.append(el('line',{class:'grid',x1:a,x2:b,y1:y(t),y2:y(t)}),el('text',{x:a-10,y:y(t)+4,'text-anchor':'end'},f(t)))};
+const rowHit=(cy,W)=>el('rect',{class:'hit',x:0,y:cy-14,width:W,height:28,rx:7}), nameText=(r,cy,w)=>el('text',{x:0,y:cy+4,style:'fill:var(--ink)'},clip(nick(r),w));
+function waterfall(box,title,steps,f,join=true){      // steps: {n name, a from, b to, c colour, t total, r item, v amount}
+  const m=M(),W=box.clientWidth,H=PRINT?235:300,pad={t:22,r:4,b:40,l:52},ends=steps.flatMap(s=>[s.a,s.b]),hi=Math.max(...ends,1)*1.04,lo=Math.min(0,...ends),y=v=>pad.t+(hi-v)/(hi-lo)*(H-pad.t-pad.b),bw=(W-pad.l-pad.r)/steps.length,th=Math.min(m.before?24:34,bw*.5),s=el('svg',{width:W,height:H,role:'group','aria-label':title});
+  gridY(s,ticks(lo,hi),y,pad.l,W,axis);
+  steps.forEach((p,i)=>{const cx=pad.l+bw*(i+.5),y0=y(Math.max(p.a,p.b)),h=Math.max(2,Math.abs(y(p.a)-y(p.b))),up=p.b>=p.a;
+    const kids=[el('rect',{class:'hit',x:cx-bw/2+2,y:4,width:bw-4,height:H-6,rx:8}),el('path',{d:bar(cx-th/2,y0,th,h,p.t||up?'top':'bottom'),fill:p.c}),
+      el('text',{class:'v',x:cx,y:p.t||up?y0-7:y0+h+15,'text-anchor':'middle'},p.t?fmt(p.b,m.type,true):f(p.v)),...wrapText(p.n,bw-8).map((t,j)=>el('text',{x:cx,y:H-pad.b+20+j*15,'text-anchor':'middle'},t))];
+    if(join&&i<steps.length-1)s.append(el('line',{class:'grid',style:'stroke:var(--then)',x1:cx+th/2+2,x2:cx+bw-th/2-2,y1:y(p.b),y2:y(p.b)}));
+    s.append(p.r?mark(p.r,aria(p.r),m.before?tipOf:r=>[...tipOf(r),['Share of total',pct(now(r)/num(m.now,ROWS))]],...kids):el('g',{class:UI.focus!=null?'dim':null},...kids))});
+  box.replaceChildren(s)}
+const stepsFor=box=>Math.max(3,Math.min(10,Math.floor((box.clientWidth-52)/112)-(M().before?3:2)));
+function buildup(b){                  // no comparison: the biggest items stack up to the total
+  const box=el('div'),m=M(),all=items(ROWS).filter(r=>Math.abs(now(r))>=.5).sort((p,q)=>now(q)-now(p)),tot=num(m.now,ROWS),title=tx(b.title)||`What makes up ${m.label.toLowerCase()}`;
+  let k=0,acc=0;if(tot>0)while(k<all.length&&acc<tot/2)acc+=now(all[k++]);
+  const spread=tot>0&&all.slice(0,9).reduce((t,r)=>t+now(r),0)<tot*.4&&all.length>9;      // many small ones: a step called "691 others" would bury the rest
+  const sub=spread?`Spread out: it takes ${k} of ${all.length} ${many()} to make up half. These are the biggest`:!k?'':k===1?`${nick(all[0])} alone makes up ${pct(acc/tot,0)}`:`${k} of ${all.length} ${many()} make up ${pct(acc/tot,0)} of it`;
+  return{node:card(spread&&!b.title?`Biggest ${many()} by ${m.label.toLowerCase()}`:title,sub,!spread&&k&&k<all.length?[[tone(),k===1?'The biggest':`The top ${k}`],[tone2(),'The rest'],['var(--total)','Total']]:null,box),draw(){
+    const N=stepsFor(box)+(spread?2:0),top=all.slice(0,N),rest=all.slice(N),steps=[];let cur=0;
+    if(spread)return waterfall(box,title,top.map(r=>({n:nick(r),a:0,b:now(r),r,v:now(r),c:tone()})),v=>fmt(v,m.type,true),false);
+    top.forEach((r,i)=>{const v=now(r);steps.push({n:nick(r),a:cur,b:cur+v,r,v,c:i<k?tone():tone2()});cur+=v});
+    if(rest.length)steps.push({n:`${rest.length} other${rest.length>1?'s':''}`,a:cur,b:tot,v:tot-cur,c:tone2()});
+    steps.push({n:'Total',a:0,b:tot,t:1,c:'var(--total)'});waterfall(box,title,steps,v=>fmt(v,m.type,true))}}}
+const BLOCKS={
+  bridge(b){                          // from the total before to the total now, one step per item
+    if(!M().before)return buildup(b);
+    const box=el('div'),m=M(),d=items(ROWS).map(r=>({r,v:now(r)-bef(r)})).filter(x=>Math.abs(x.v)>=.5).sort((p,q)=>Math.abs(q.v)-Math.abs(p.v)),f=v=>(v>0?'+':'')+fmt(v,m.type,true),nm=m.label.toLowerCase(),title=tx(b.title)||`What moved ${nm}`;
+    const worst=d.find(x=>x.v<0),best=d.find(x=>x.v>0),sub=[worst?`${nick(worst.r)} took away the most (${f(worst.v)})`:null,best?`${nick(best.r)} added the most (${f(best.v)})`:null].filter(Boolean).join('. ');
+    const G=['var(--up)','var(--down)'];if(!upGood(m))G.reverse();
+    return{node:card(title,sub?sub+'.':'No change.',[[G[0],'Increase'],[G[1],'Decrease'],['var(--total)','Total']],box),draw(){
+      const N=stepsFor(box),top=d.slice(0,N).sort((p,q)=>p.v-q.v),rest=d.slice(N),l=num(m.before,ROWS),e=num(m.now,ROWS),o=rest.reduce((t,x)=>t+x.v,0),c=v=>G[v>=0?0:1];
+      const steps=[{n:cap(tx(CFG.before)),a:0,b:l,t:1,c:'var(--total)'}];let cur=l;
+      for(const x of top){steps.push({n:nick(x.r),a:cur,b:cur+x.v,r:x.r,v:x.v,c:c(x.v)});cur+=x.v}
+      if(rest.length)steps.push({n:`${rest.length} others`,a:cur,b:cur+o,v:o,c:c(o)});
+      steps.push({n:cap(tx(CFG.now))||'Now',a:0,b:e,t:1,c:'var(--total)'});waterfall(box,title,steps,f)}}},
+
+  compare(b){                         // now against before (or a part against its whole), one line per item
+    if(!M().before)return BLOCKS.part(b);
+    const box=el('div'),m=M(),all=[...items(ROWS)].sort((p,q)=>now(q)-now(p)),{rs,more}=topList(all,b.top||12),title=tx(b.title)||`${m.label} by ${one()}`,ahead=all.filter(r=>now(r)>bef(r)).length;
+    return{half:true,node:card(title,`${ahead} of ${all.length} ${many()} are above ${tx(CFG.before)}`,[['var(--then)',cap(tx(CFG.before)),1],['var(--now)',cap(tx(CFG.now))||'Now',1]],box,more),draw(){
+      const W=box.clientWidth,nm=Math.min(165,W*.3),pr=66,rh=30,H=rs.length*rh+26,v=rs.flatMap(r=>[now(r),bef(r)]),hi=Math.max(...v,1),lo=Math.min(0,...v),x=v=>nm+10+(v-lo)/(hi-lo)*(W-nm-pr-22),s=el('svg',{width:W,height:H,role:'group','aria-label':title});
+      gridX(s,ticks(lo,hi,W<480?3:4),x,H,axis);
+      rs.forEach((r,i)=>{const cy=i*rh+rh/2,n=now(r),l=bef(r),c=chg(n,l),pc=el('text',{x:W,y:cy+4,'text-anchor':'end',class:'v'},c==null?(n>0?'new':'–'):(c>0?'+':'')+pct(c,Math.abs(c)>=1?0:1));
+        if(c!=null&&Math.abs(c)>.0005&&(c>0)!==upGood(m))pc.style.fill='var(--bad)';
+        s.append(mark(r,aria(r),tipOf,rowHit(cy,W),nameText(r,cy,nm),el('line',{x1:x(l),x2:x(n),y1:cy,y2:cy,stroke:'var(--then)','stroke-width':3,'stroke-linecap':'round',opacity:.5}),
+          el('circle',{cx:x(l),cy,r:4.5,fill:'var(--then)',stroke:'var(--surface)','stroke-width':2}),el('circle',{cx:x(n),cy,r:6.5,fill:'var(--now)',stroke:'var(--surface)','stroke-width':2}),pc))});
+      box.replaceChildren(s)}}},
+
+  part(b){
+    const box=el('div'),m=M(),of=r=>r[m.whole]||0,q=r=>of(r)>0?now(r)/of(r):null,all=[...items(ROWS)].sort((p,q)=>now(q)-now(p)),{rs,more}=topList(all,b.top||12),whole=tx(m.wholeText),title=tx(b.title)||`${m.label} against ${whole}`,worst=[...rs].sort((x,y)=>(q(y)??-1)-(q(x)??-1))[0];
+    return{half:true,node:card(title,worst&&q(worst)!=null?`${nick(worst)} has the highest share: ${part(q(worst))}`:'',[['var(--then)',cap(whole),1],[tone(),m.label,1]],box,more),draw(){
+      const W=box.clientWidth,nm=Math.min(190,W*.32),rh=30,H=rs.length*rh+26,v=rs.flatMap(r=>[now(r),of(r)]),hi=Math.max(...v,1),lo=Math.min(0,...v),x=v=>nm+10+(v-lo)/(hi-lo)*(W-nm-78),s=el('svg',{width:W,height:H,role:'group','aria-label':title,'data-flat':flat(rs.map(of))});
+      gridX(s,ticks(lo,hi,W<480?3:4),x,H,axis);
+      rs.forEach((r,i)=>{const cy=i*rh+rh/2,n=now(r),l=of(r);
+        s.append(mark(r,`${aria(r)}, ${pct(q(r))} of ${whole}`,tipOf,rowHit(cy,W),nameText(r,cy,nm),el('line',{x1:x(l),x2:x(n),y1:cy,y2:cy,stroke:'var(--then)','stroke-width':3,'stroke-linecap':'round',opacity:.5}),
+          el('circle',{cx:x(l),cy,r:4.5,fill:'var(--then)',stroke:'var(--surface)','stroke-width':2}),el('circle',{cx:x(n),cy,r:6.5,fill:tone(),stroke:'var(--surface)','stroke-width':2}),el('text',{x:W,y:cy+4,'text-anchor':'end',class:'v'},q(r)==null?'–':part(q(r)))))});
+      box.replaceChildren(s)}}},
+
+  rank(b){                            // the biggest items
+    const box=el('div'),m=M(),all=[...items(ROWS)].sort((p,q)=>now(q)-now(p)),{rs,more}=topList(all,b.top||12),tot=num(m.now,ROWS),title=tx(b.title)||`${m.label} by ${one()}`,t3=all.slice(0,3).reduce((t,r)=>t+now(r),0);
+    const sub=all.length>5&&tot>0?`The top 3 make up ${pct(t3/tot,0)} of the total`:`${all.length} ${all.length===1?one():many()}`;
+    return{half:true,node:card(title,sub,null,box,more),draw(){
+      const W=box.clientWidth,nm=Math.min(190,W*.34),rh=30,H=rs.length*rh,hi=Math.max(...rs.map(now),1),lo=Math.min(0,...rs.map(now)),x=v=>nm+10+(v-lo)/(hi-lo)*(W-nm-84),s=el('svg',{width:W,height:H,role:'group','aria-label':title,'data-flat':flat(rs.map(now))});
+      rs.forEach((r,i)=>{const cy=i*rh+rh/2,v=now(r),a=x(Math.min(0,v)),w=Math.max(2,Math.abs(x(v)-x(0)));
+        s.append(mark(r,aria(r),r=>[...tipOf(r),['Share of total',tot>0?pct(now(r)/tot):'–']],rowHit(cy,W),nameText(r,cy,nm),el('rect',{x:a,y:cy-8,width:w,height:16,rx:4,fill:v<0?'var(--down)':tone()}),el('text',{class:'v',x:a+w+7,y:cy+4},fmt(v,m.type,true))))});
+      box.replaceChildren(s)}}},
+
+  ageing(b){                          // ordered buckets per item, light (newest) to dark (oldest)
+    const box=el('div'),B=b.buckets.map(k=>({k:bucket(k),n:tx(k.label)})),old=B.at(-1),t=r=>B.reduce((a,x)=>a+Math.max(0,r[x.k]||0),0),by=b.sort==='total'?t:r=>r[old.k]||0,all=[...items(ROWS)].sort((p,q)=>by(q)-by(p)||t(q)-t(p)),{rs,more}=topList(all,b.top||12),cols=AGE(B.length),share=b.show==='share',ty=CFG.data.main.columns[B[0].k].type,title=tx(b.title)||`Age by ${one()}`,aged=r=>t(r)>0?Math.max(0,r[old.k]||0)/t(r):0,top=[...rs].sort((p,q)=>aged(q)-aged(p))[0];
+    return{half:true,node:card(title,(b.sort==='total'?'Largest first. ':'')+(top&&aged(top)>0?`${nick(top)} is the oldest: ${part(aged(top))} in “${old.n}”`:`Nothing in “${old.n}”`),B.map((x,i)=>[cols[i],x.n]),box,more),draw(){
+      const W=box.clientWidth,nm=Math.min(230,W*.3),rh=30,H=rs.length*rh+26,hi=share?1:Math.max(...rs.map(t),1),x=v=>nm+10+v/hi*(W-nm-84),s=el('svg',{width:W,height:H,role:'group','aria-label':title,'data-flat':share?null:flat(rs.map(t))});
+      gridX(s,share?[0,.25,.5,.75,1]:ticks(0,hi,W<480?3:5),x,H,share?v=>pct(v,0):axis);
+      rs.forEach((r,i)=>{const cy=i*rh+rh/2;let a=0;const segs=B.map((c,j)=>{const v=Math.max(0,r[c.k]||0)/(share?t(r)||1:1),w=x(a+v)-x(a),q=el('rect',{x:x(a),y:cy-8,width:Math.max(0,w>3?w-2:w),height:16,rx:w>6?2:0,fill:cols[j]});a+=v;return q});
+        s.append(mark(r,`${r._n}: ${B.map(c=>`${c.n} ${fmt(r[c.k]||0,ty,true)}`).join(', ')}`,r=>[...B.map(c=>[c.n,fmt(r[c.k]||0,ty)]),['Total',fmt(t(r),ty)]],rowHit(cy,W),nameText(r,cy,nm),...segs,el('text',{class:'v',x:x(a)+6,y:cy+4},share?part(aged(r)):fmt(t(r),ty,true))))});
+      box.replaceChildren(s)}}},
+
+  trend(b){                           // up to four lines over time
+    const box=el('div'),T=b.data||'main',D=CFG.data[T],src=T==='main'?ROWS:data[T].rows,link=ITEM&&ITEM.id in D.columns,rows=UI.focus!=null&&link?src.filter(r=>String(r[ITEM.id]??'')===UI.focus):src,xt=D.columns[b.x].type,title=tx(b.title)||'Over time';
+    const keys=[...new Set(rows.map(r=>r[b.x]).filter(v=>v!=null))];if(xt!=='text')keys.sort((p,q)=>xt==='date'?p.localeCompare(q):p-q);
+    const groups=new Map(keys.map(k=>[k,[]]));for(const r of rows)groups.get(r[b.x])?.push(r);
+    const at=(src,rs)=>compile(src)(k=>sum(rs,k)), L=b.lines.map((l,i)=>({n:tx(l.label),c:l.role==='before'?'var(--then)':['var(--now)','#f47230','#00a888','#9887ef'][i%4],v:keys.map(k=>at(l.value,groups.get(k))),ty:l.type||D.columns[l.value]?.type||'number'}));
+    const lab=k=>xt==='date'?new Date(+k.slice(0,4),k.slice(5,7)-1,+k.slice(8,10)).toLocaleDateString('en-GB',b.step==='day'?{day:'numeric',month:'short'}:{month:'short',year:'2-digit'}):String(k);
+    return{node:card(title,UI.focus!=null&&!link?`Whole selection, not only this ${one()}`:tx(b.subtitle),L.length>1?L.map(l=>[l.c,l.n]):null,box),draw(){
+      const W=box.clientWidth,H=PRINT?230:290,pad={t:16,r:18,b:30,l:56},vs=L.flatMap(l=>l.v).filter(v=>v!=null),hi=Math.max(...vs,0)*1.06||1,lo=Math.min(0,...vs),n=keys.length,x=i=>n<2?(pad.l+W-pad.r)/2:pad.l+i/(n-1)*(W-pad.l-pad.r),y=v=>pad.t+(hi-v)/(hi-lo)*(H-pad.t-pad.b);
+      const s=el('svg',{width:W,height:H,role:'img',tabindex:0,'aria-label':`${title}: ${L.map(l=>l.n).join(', ')}`});
+      gridY(s,ticks(lo,hi),y,pad.l,W-pad.r,t=>L[0].ty==='percent'?pct(t,0):axis(t));
+      const each=Math.max(1,Math.ceil(n/Math.max(2,Math.floor((W-pad.l)/74))));
+      keys.forEach((k,i)=>{if(i%each===0)s.append(el('text',{x:x(i),y:H-8,'text-anchor':n>1&&i===0?'start':n>1&&i===n-1?'end':'middle'},clip(lab(k),70)))});
+      for(const l of[...L].reverse()){let d='',on=false;l.v.forEach((v,i)=>{if(v==null){on=false;return}d+=`${on?'L':'M'}${x(i)} ${y(v)}`;on=true});s.append(el('path',{class:'ln',d,style:`stroke:${l.c}`}));
+        const e=l.v.findLastIndex(v=>v!=null);if(e>=0)s.append(el('circle',{cx:x(e),cy:y(l.v[e]),r:4.5,fill:l.c,stroke:'var(--surface)','stroke-width':2}))}
+      const cross=el('line',{class:'cross',y1:pad.t,y2:H-pad.b,x1:0,x2:0,visibility:'hidden'});s.append(cross);let cur=n-1;
+      const show=(i,cx,cy)=>{cur=i;cross.setAttribute('x1',x(i));cross.setAttribute('x2',x(i));cross.setAttribute('visibility','visible');tipAt(lab(keys[i]),L.map(l=>[l.n,fmt(l.v[i],l.ty)]),cx,cy)},hide=()=>{cross.setAttribute('visibility','hidden');hideTip()},lim=i=>Math.max(0,Math.min(n-1,i));
+      if(n){s.addEventListener('pointermove',e=>show(lim(Math.round((e.clientX-s.getBoundingClientRect().left-pad.l)/(W-pad.l-pad.r)*(n-1))),e.clientX,e.clientY));s.addEventListener('pointerleave',hide);s.addEventListener('blur',hide);
+        s.addEventListener('keydown',e=>{const d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0;if(d){e.preventDefault();const i=lim(cur+d),r=s.getBoundingClientRect();show(i,r.left+x(i),r.top+40)}})}
+      box.replaceChildren(s)}}},
+
+  scatter(b){                         // two rates against each other, bubble = amount
+    const each=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,own(v)]));b={...each(b),x:each(b.x),y:each(b.y)};
+    const box=el('div'),note=el('p',{class:'note'}),X=r=>calcRow(b.x.value,r),Y=r=>calcRow(b.y.value,r),Z=r=>calcRow(b.size,r),all=items(ROWS),fit=all.filter(r=>X(r)!=null&&Y(r)!=null&&Z(r)>0).sort((p,q)=>Z(q)-Z(p)),px=b.x.type==='percent',py=b.y.type==='percent',rs=fit.slice(0,100);
+    const fx=v=>px?(v>0&&/\bchange\b/.test(b.x.value)?'+':'')+pct(v,0):axis(v),fy=v=>py?pct(v,0):axis(v),xl=tx(b.x.label),yl=tx(b.y.label),zl=tx(b.sizeLabel)||'amount',mean=py&&b.y.goodWhen==='down'?calc(b.y.value,ROWS):null;
+    return{half:true,node:card(tx(b.title)||`${yl} against ${xl.toLowerCase()}`,`Each bubble is ${an(one())}. Height: ${yl.toLowerCase()}`+(b.size===b.x.value?'':`. Size: ${zl.toLowerCase()}`),mean==null?null:[['var(--hot)','Above overall',1],['var(--now)','Below',1]],box,note),draw(){
+      const W=box.clientWidth,H=414,pad={t:14,r:24,b:44,l:50},cl=(v,a,c)=>Math.min(c,Math.max(a,v)),max=Math.max(...rs.map(Z),1);
+      const range=(f,p)=>{const v=rs.map(f),lo=Math.min(0,...v),hi=Math.max(0,...v);return p?[lo<0?Math.max(-1,Math.floor(lo*4)/4):0,Math.max(.25,Math.min(1,Math.ceil(hi*4)/4))]:[lo,hi*1.05||1]};
+      const log=!px&&!!flat(rs.map(X))&&rs.every(r=>X(r)>0),L10=v=>Math.log10(Math.max(v,1)),big=Math.max(...rs.map(X)),small=Math.min(...rs.map(X));      // one giant: steps of ten, so the others don't pile up at the edge
+      const[x0,x1]=log?[10**Math.floor(L10(Math.max(small,big/1e6))),big*1.6]:range(X,px),[y0,y1]=range(Y,py),sx=log?L10:v=>v,x=v=>pad.l+(sx(cl(v,x0,x1))-sx(x0))/(sx(x1)-sx(x0))*(W-pad.l-pad.r),y=v=>H-pad.b-(cl(v,y0,y1)-y0)/(y1-y0)*(H-pad.t-pad.b),s=el('svg',{width:W,height:H,role:'group','aria-label':`${yl} against ${xl}`});
+      gridY(s,ticks(y0,y1,4),y,pad.l,W-pad.r,fy);const tens=[];if(log)for(let t=x0;t<=x1;t*=10)tens.push(t);const skip=Math.ceil(tens.length/(W<480?4:7));
+      for(const t of log?tens.filter((t,i)=>i%skip===0):ticks(x0,x1,W<480?3:4))s.append(log?el('line',{class:'grid',x1:x(t),x2:x(t),y1:pad.t,y2:H-pad.b}):'',el('text',{x:x(t),y:H-pad.b+18,'text-anchor':'middle'},fx(t)));
+      if(x0<0)s.append(el('line',{class:'grid',style:'stroke:var(--then)',x1:x(0),x2:x(0),y1:pad.t,y2:H-pad.b}));s.append(el('text',{x:(pad.l+W-pad.r)/2,y:H-6,'text-anchor':'middle'},log?`${xl} (each line is ${10**skip} times more)`:xl));
+      const placed=[],pts=rs.map(r=>({r,cx:x(X(r)),cy:y(Y(r)),rad:4+22*Math.min(1,Math.sqrt(30/rs.length))*Math.sqrt(Z(r)/max)})),avg=py?calc(b.y.value,ROWS):null,f=UI.focus;
+      if(avg!=null){s.append(el('line',{class:'ref',x1:pad.l,x2:W-pad.r,y1:y(avg),y2:y(avg)}));placed.push([pad.l,y(avg)-1,W,y(avg)+1])}
+      for(const p of[...pts.filter(p=>p.r._id!==f),...pts.filter(p=>p.r._id===f)])s.append(mark(p.r,`${p.r._n}: ${xl} ${fx(X(p.r))}, ${yl} ${fy(Y(p.r))}`,r=>[[xl,fmt(X(r),b.x.type)],[yl,fmt(Y(r),b.y.type)],[cap(zl),full(Z(r))]],
+        el('circle',{class:'hit',cx:p.cx,cy:p.cy,r:Math.max(12,p.rad+2)}),el('circle',{cx:p.cx,cy:p.cy,r:p.rad,fill:mean!=null&&Y(p.r)>mean?'var(--hot)':'var(--now)','fill-opacity':.62,stroke:'var(--surface)','stroke-width':2})));
+      if(avg!=null){const t=`Overall ${pct(avg)}`,w=t.length*6.6,yy=y(avg),R=W-pad.r-w,hits=([a,d])=>pts.filter(p=>p.cx+p.rad>a&&p.cx-p.rad<a+w&&p.cy+p.rad>yy+d-13&&p.cy-p.rad<yy+d+4).length,[a,d]=[[R,-7],[pad.l+4,-7],[R,17],[pad.l+4,17],[(pad.l+R)/2,-7],[(pad.l+R)/2,17]].map(o=>[hits(o),o]).sort((p,q)=>p[0]-q[0])[0][1];
+        s.append(el('text',{x:a,y:yy+d,style:'fill:var(--ink);stroke:var(--surface);stroke-width:4px;paint-order:stroke;pointer-events:none'},t));placed.push([a,yy+d-13,a+w,yy+d+4])}
+      for(const p of f!=null?pts.filter(p=>p.r._id===f):pts.slice(0,9)){const n=clip(nick(p.r),170),w=n.length*6.6;
+        for(const[lx,ly]of[[p.cx+p.rad+5,p.cy+4],[p.cx-p.rad-5-w,p.cy+4],[Math.min(p.cx-w/2,W-w),p.cy-p.rad-6],[Math.min(p.cx-w/2,W-w),p.cy+p.rad+15]]){const q=[lx,ly-12,lx+w,ly+4];
+          if(q[0]<pad.l||q[2]>W||q[1]<0||q[3]>H-pad.b||placed.some(o=>q[0]<o[2]&&q[2]>o[0]&&q[1]<o[3]&&q[3]>o[1])||(f==null&&pts.some(o=>o!==p&&o.cx+o.rad>q[0]&&o.cx-o.rad<q[2]&&o.cy+o.rad>q[1]&&o.cy-o.rad<q[3])))continue;
+          placed.push(q);s.append(el('text',{x:lx,y:ly,style:'fill:var(--ink);pointer-events:none'},n));break}}
+      box.replaceChildren(s);const off=rs.filter(r=>X(r)>x1||X(r)<x0||Y(r)>y1||Y(r)<y0).length,miss=all.length-fit.length;
+      note.textContent=[fit.length>rs.length?`The ${rs.length} largest of ${fit.length}`:null,off?`${off} shown at the edge because ${off>1?'they fall':'it falls'} outside the scale`:null,miss?`${miss} ${miss>1?many():one()} left out: ${all.every(r=>fit.includes(r)||!(Z(r)>0))?`no ${zl.toLowerCase()}`:`not enough figures to place ${miss>1?'them':'it'}`}`:null].filter(Boolean).join('. ')}}},
+
+  table(){
+    const t=el('table',{id:'tbl'}),scroll=el('div',{class:'scroll'},t),more=el('button',{class:'more',type:'button',onclick(){UI.page++;fillTable(t,more)}}),groups=el('span',{class:'tools'}),G=TABLE.groups.map((g,i)=>({g,i})).filter(({g})=>hasData(g));
+    const draw=()=>{groups.replaceChildren(...(G.length<2?[]:G.map(({g,i})=>el('button',{class:'tog',type:'button','aria-pressed':String(UI.open.has(i)),onclick(){UI.open.has(i)?UI.open.delete(i):UI.open.add(i);draw()}},tx(g.label)))));const at=scroll.scrollTop;fillTable(t,more);scroll.scrollTop=at};
+    const q=el('input',{type:'search',id:'q',value:UI.q,placeholder:`Find ${an(one())}`,'aria-label':`Find ${an(one())}`,oninput(){UI.q=this.value;UI.page=1;fillTable(t,more)}});
+    const node=card(tx(TABLE.title)||`All ${many()}`,ITEM&&!PRINT?'Select a row to focus the whole page on it':null,null,scroll,more);node.classList.add('tbl');
+    node.querySelector('header').append(el('div',{class:'tools'},groups,q,el('button',{class:'tog',type:'button',id:'csv',onclick:saveCsv},'Save as CSV')));return{node,draw}}};
+
+// ---------------------------------------------------------------- table
+const cellOf=(c,r)=>c.calc?calcRow(c.calc,r):r[c.value], isText=c=>c.type==='text'||c.type==='date';
+const hasData=g=>g.columns.some(c=>isText(c)||ROWS.some(r=>r[c.value]!=null))||g.columns.every(c=>c.calc);
+const openGroups=()=>TABLE.groups.filter((g,i)=>UI.open.has(i)&&hasData(g));
+const totalOf=c=>isText(c)||c.total===false?null:c.calc?calc(c.calc,c.only?ROWS.filter(r=>r[c.only]!=null):ROWS):c.type==='percent'?null:sum(ROWS,c.value);
+function sorted(){
+  const q=UI.q.trim().toLowerCase(),T=TABLE.groups.flatMap(g=>g.columns).filter(isText),rs=q?ROWS.filter(r=>(r._id+' '+r._n+' '+T.map(c=>cellOf(c,r)??'').join(' ')).toLowerCase().includes(q)):[...ROWS],[k,d]=UI.sort||[null,-1],m=M();
+  if(k==null)return ITEM?rs.sort((a,b)=>(b[m.now]??-Infinity)-(a[m.now]??-Infinity)):rs;
+  const f=k==='_n'?r=>r._n:r=>cellOf(k,r);return rs.sort((a,b)=>{const x=f(a),y=f(b);return x==null?(y==null?0:1):y==null?-1:typeof x==='string'?d*x.localeCompare(y):d*(x-y)})}
+function fillTable(t,more){
+  const G=openGroups(),cols=G.flatMap(g=>g.columns.map((c,i)=>({c,first:!i}))),all=sorted(),rows=all.slice(0,PRINT?1000:UI.page*300),m=M(),cls=(...a)=>a.filter(Boolean).join(' ')||null;
+  const on=k=>UI.sort?UI.sort[0]===k:ITEM&&k!=='_n'&&k.value===m.now,dir=()=>UI.sort?UI.sort[1]:-1;
+  const hd=(k,n,first,text)=>el('th',{class:cls(first&&'gs',text&&'t'),scope:'col','aria-sort':on(k)?(dir()<0?'descending':'ascending'):null},el('button',{type:'button',onclick(){UI.sort=[k,on(k)?-dir():text?1:-1];fillTable(t,more)}},n+(on(k)?(dir()<0?' ↓':' ↑'):'')));
+  const cell=(c,v,first,total)=>{const neg=typeof v==='number'&&v<0,chart=c.bar&&!total,td=el('td',{class:cls(first&&'gs',isText(c)&&'t',neg&&'neg',v==null&&'nil',chart&&'pc'),title:c.type==='text'&&v?v:null},total&&v==null?'':fmt(v,c.type));
+    if(chart&&v!=null&&!/\bchange\b/.test(c.calc||''))td.append(el('i',{style:`background:${tone()};left:14px;width:${Math.max(0,Math.min(1,v))*82}px`}));
+    else if(chart&&v!=null){const w=Math.min(1,Math.abs(v))*42;td.append(el('i',{style:`background:var(--${neg?'down':'up'});width:${w}px;right:${neg?51:51-w}px`}))}return td};
+  t.replaceChildren(el('thead',{},el('tr',{},ITEM?el('th',{}):null,...G.map(g=>el('th',{class:'gs',colspan:g.columns.length},tx(g.label)))),el('tr',{},ITEM?hd('_n',cap(one()),false,true):null,...cols.map(({c,first})=>hd(c,tx(c.label),first,isText(c))))),
+    el('tbody',{},...rows.map(r=>el('tr',{class:UI.focus!=null&&UI.focus===r._id?'on':null,tabindex:ITEM?0:null,onclick:()=>setFocus(r._id),onkeydown(e){if(e.key==='Enter')setFocus(r._id)}},
+      ITEM?el('td',{title:r._n},codeOf(r)?el('small',{},codeOf(r)):null,r._n):null,...cols.map(({c,first})=>cell(c,cellOf(c,r),first))))),
+    el('tfoot',{},el('tr',{},ITEM?el('td',{},'Total'+(UI.q?` (all ${many()})`:'')):null,...cols.map(({c,first},i)=>{const v=totalOf(c);return!ITEM&&!i&&v==null?el('td',{},'Total'):cell(c,v,first,true)}))));
+  more.hidden=rows.length>=all.length;more.textContent=`Show more (${full(all.length-rows.length)} left)`}
+function saveCsv(){
+  const cols=openGroups().flatMap(g=>g.columns.map(c=>({c,n:`${tx(g.label)} ${tx(c.label)}`.trim()}))),Q=s=>`"${String(s).replace(/^([=+@-])/,"'$1").replace(/"/g,'""')}"`,n=(c,v)=>v==null?'':isText(c)?Q(c.type==='date'?String(v).slice(0,10):v):+v.toFixed(4);
+  const out=[[...(ITEM?['Code',cap(one())]:[]),...cols.map(c=>c.n)].map(Q).join(','),...sorted().map(r=>[...(ITEM?[Q(r._id),Q(r._n)]:[]),...cols.map(({c})=>n(c,cellOf(c,r)))].join(',')),
+    [...(ITEM?['""',Q(`Total, all ${many()}`)]:[]),...cols.map(({c})=>n(c,totalOf(c)))].join(',')];
+  const a=el('a',{href:URL.createObjectURL(new Blob(['﻿'+out.join('\r\n')],{type:'text/csv'})),download:`${CFG.title}.csv`});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+
+// ---------------------------------------------------------------- the page
+function render(){
+  hero();tiles();const old=document.querySelector('.scroll'),at=old?.scrollTop||0,side=old?.scrollLeft||0;
+  const bs=CFG.blocks.filter(b=>b.type!=='compare'||M().before||M().whole).map(b=>BLOCKS[b.type](b)),out=[];
+  for(let i=0;i<bs.length;i++){if(bs[i].half&&bs[i+1]?.half){out.push(el('div',{class:'two'},bs[i].node,bs[i+1].node));i++}else out.push(bs[i].node)}
+  $('blocks').replaceChildren(...out);bs.forEach(b=>b.draw());const sc=document.querySelector('.scroll');sc.scrollTop=at;sc.scrollLeft=side;
+  // the page adds its own rows up again and compares with the report's totals
+  const bad=[],okd=[];for(const[n,t]of Object.entries(data))for(const[k,v]of Object.entries(t.totals)){const s=sum(t.rows,k)??0;(Math.abs(s-v)>Math.max(1,Math.abs(v)*1e-7)?bad:okd).push(n==='main'?k:`${n}.${k}`)}
+  REP.checked=okd;REP.mismatch=bad;
+  $('notes').textContent=tx(CFG.notes);$('fL').textContent=`Demo data, not a real company, ${CTX.at.toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}, in ${CTX.secs.toFixed(1)}s.`;
+  $('fR').replaceChildren(bad.length?el('span',{class:'bad'},'⚠ Totals differ from the report’s own totals'):okd.length?el('span',{class:'good'},'✓ Totals match the report’s own totals'):'')}
+function theme(t){document.documentElement.dataset.theme=t;$('bTheme').textContent=t==='dark'?'Light':'Dark'}
+theme(store.get('html-report-theme')||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'));
+$('bTheme').onclick=()=>{theme(document.documentElement.dataset.theme==='dark'?'light':'dark');store.set('html-report-theme',document.documentElement.dataset.theme)};
+$('bPrint').onclick=()=>print();$('chip').onclick=()=>setFocus(UI.focus);
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.querySelector('.pop'))closePops();else if(UI.focus!=null)setFocus(UI.focus)}});
+addEventListener('scroll',hideTip,{passive:true});
+let was='';
+addEventListener('beforeprint',()=>{if(!data)return;was=document.documentElement.dataset.theme;theme('light');$('main').style.width='1060px';PRINT=true;render()});
+addEventListener('afterprint',()=>{if(!data)return;theme(was);$('main').style.width='';PRINT=false;render()});
+let rz,lastW=0;
+new ResizeObserver(()=>{clearTimeout(rz);rz=setTimeout(()=>{const w=$('main').clientWidth;if(data&&ROWS.length&&w&&w!==lastW){lastW=w;render()}},80)}).observe($('main'));
+// Layout check used by the platform before a person sees the page: cut-off or overlapping chart texts, sideways scrolling
+window.__audit=()=>{
+  const o=[],main=document.querySelector('main').innerText;if(document.documentElement.scrollWidth>innerWidth+1)o.push(`the page is ${document.documentElement.scrollWidth-innerWidth}px wider than the window`);
+  for(const s of document.querySelectorAll('main svg')){
+    const b=s.getBoundingClientRect(),n=(s.getAttribute('aria-label')||'chart').slice(0,60),ts=[...s.querySelectorAll('text')].map(t=>({t:t.textContent,r:t.getBoundingClientRect()})).filter(x=>x.r.width);
+    for(const x of ts)if(x.r.left<b.left-4||x.r.right>b.right+4)o.push(`"${x.t}" is cut off in "${n}"`);
+    for(let i=0;i<ts.length;i++)for(let j=i+1;j<ts.length;j++){const p=ts[i].r,q=ts[j].r,w=Math.min(p.right,q.right)-Math.max(p.left,q.left),h=Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top);if(w>3&&h>6)o.push(`"${ts[i].t}" overlaps "${ts[j].t}" in "${n}"`)}}
+  for(const s of document.querySelectorAll('svg[data-flat]'))o.push(`"${s.getAttribute('aria-label')}": one bar is so big that the others can't be read. Use "show": "share" (ageing), another figure, or leave this chart out`);
+  const hole=main.match(/.{0,30}(\{\w+(:\w+)?\}|undefined|\bNaN\b).{0,20}/);if(hole)o.push(`a text was not filled in: ${hole[0]}`);
+  return o.slice(0,20)};
+
+readHash();
+if(await params()){if(ready())run();else ask()}
+</script>
+</body>
+</html>
