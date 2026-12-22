@@ -12,7 +12,7 @@
   {% set to = '/chat' if a.can_delegate else ('/agents/' ~ a.id if can('admin') else '') %}
   <{{ 'a href=' ~ to if to else 'div' }} class="card {{ 'mgr' if a.can_delegate }}" style="color:inherit">
     <div style="display:flex;justify-content:space-between;align-items:flex-start"><span style="font-size:26px">{{ a.emoji }}</span><span class="pill {{ a.st.status }}">{{ a.st.status }}</span></div>
-    <h3>{{ a.name }}</h3><div class="role">{{ a.title }} · {{ a.model }}</div>
+    <h3>{{ a.name }}</h3><div class="role">{{ a.title }} · {{ a.model }} · {{ a.effort }} effort</div>
     <div class="role" style="margin-top:6px;min-height:18px">{{ a.st.activity }}</div>
   </{{ 'a' if to else 'div' }}>
 {% endfor %}

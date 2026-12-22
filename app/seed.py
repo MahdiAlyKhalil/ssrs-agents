@@ -728,6 +728,10 @@ def seed():
             if p != a["system_prompt"]:
                 db.x("update agents set system_prompt=?, session_id=null where id=?", (p, a["id"]))
         db.x("insert or replace into meta values('seed_v22','1')")
+    # v23: SQL and testing think harder (a wrong join or a missed check costs the most)
+    if not db.one("select v from meta where k='seed_v23'"):
+        db.x("update agents set effort='high' where key in ('sql_dev','tester')")
+        db.x("insert or replace into meta values('seed_v23','1')")
     # v19: retry what the human asked when told something was fixed (don't trust old refusals in the chat)
     if not db.one("select v from meta where k='seed_v19'"):
         rule = 'TRY AGAIN WHEN TOLD: when the human says something was fixed or asks you to retry, do exactly what was asked again;\nrefusals earlier in the chat may be out of date. Never swap a name, number or folder the human gave for another one\nwithout asking first. Different reports need different test names (the test folder is shared).'

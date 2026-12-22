@@ -7,6 +7,7 @@
     <div><label>Title / role</label><input type="text" name="title" value="{{ a.title }}"></div>
     <div style="max-width:100px"><label>Emoji</label><input type="text" name="emoji" value="{{ a.emoji }}"></div>
     <div style="max-width:160px"><label>Model</label><select name="model">{% for m in models %}<option {{ 'selected' if m==a.model }}>{{ m }}</option>{% endfor %}</select></div>
+    <div style="max-width:160px"><label title="How hard the agent thinks: higher is more careful, slower and uses more of the allowance">Effort</label><select name="effort">{% for e in efforts %}<option {{ 'selected' if e==a.effort }}>{{ e }}</option>{% endfor %}</select></div>
   </div>
   {% if new %}<label>Key (short id the manager uses to delegate, e.g. <code>analyst</code>)</label><input type="text" name="key" required>{% endif %}
   <label>Tools</label>

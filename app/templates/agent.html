@@ -10,6 +10,7 @@
     <div class="card stats">
       <div class="kv"><span>Status</span><b id="stat">{{ st.status }}</b></div>
       <div class="kv"><span>Model</span><b>{{ agent.model }}</b></div>
+      <div class="kv"><span>Effort</span><b>{{ agent.effort }}</b></div>
       {% if not agent.can_delegate %}<div class="kv"><span>Tools</span><b>{{ (agent.tools or 'none')|replace(',', ', ') }}</b></div>{% endif %}
       <div class="kv"><span>Today</span><b>{{ usage.runs }} runs · {{ usage.inp|k }} in / {{ usage.outp|k }} out</b></div>
       <div class="kv" title="The chat is condensed automatically above {{ condense_at|k }} tokens. Delegated tasks always start fresh."><span>Chat context</span><b>{{ (agent.ctx_tokens or 0)|k }} / {{ condense_at|k }}</b></div>

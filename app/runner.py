@@ -8,7 +8,7 @@ from collections import defaultdict
 
 from . import chats, db, knowledge, uploads
 from .config import (CLAUDE_BIN, WORKSPACE, DATA, SSRS_ROOT, MAX_PARALLEL, RUN_TIMEOUT, PYTHON, BASE, LIBRARY,
-                     BIG_RDL, TASK_MODELS, AI_WORKING)
+                     BIG_RDL, TASK_MODELS, EFFORTS, AI_WORKING)
 
 # Everything below is keyed by (agent_id, conversation id or None): different conversations run side by side (up to
 # MAX_PARALLEL in total), while one conversation's runs of one agent stay in order.
@@ -99,6 +99,9 @@ def _build_cmd(agent, prompt_file, fresh=False, model=None, no_tools=False, read
            "--append-system-prompt-file", str(prompt_file),
            "--settings", str(_settings_file()),
            "--add-dir", SSRS_ROOT, "--add-dir", str(LIBRARY), "--add-dir", str(uploads.UPLOADS)]
+    # set explicitly, so a Claude Code update can't change it; quick jobs handed to haiku stay at medium
+    effort = agent.get("effort") if agent.get("effort") in EFFORTS else "medium"
+    cmd += ["--effort", "medium" if model == "haiku" else effort]
     if no_tools:
         return cmd + ["--tools", ""]
     tools = [t.strip() for t in agent["tools"].split(",") if t.strip()]

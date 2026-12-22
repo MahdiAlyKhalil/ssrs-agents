@@ -108,6 +108,7 @@ MIGRATIONS = [  # (table, column, declaration) — added if missing
     ("report_copies", "requested_by_user", "text"),
     ("approvals", "data", "text"),            # JSON payload (e.g. publication_id, final_folder)
     ("agents", "ctx_tokens", "integer"),      # size of the agent's chat context after its last turn
+    ("agents", "effort", "text not null default 'medium'"),   # thinking effort, passed to claude --effort
     ("agents", "handover", "text"),           # condensed summary carried into a fresh chat session
     ("tasks", "model", "text"),               # model actually used for the task
     ("tasks", "rating", "integer"),           # human feedback: 1 = good, -1 = bad

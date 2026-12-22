@@ -16,7 +16,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import auth, chats, db, decisions, index, knowledge, markdown, numbering, orchestrator, publish, rdl, reports, runner, seed, site, ssrs, uploads, usage, wiki
 from .config import (SSRS_ROOT, HOST, PORT, MAX_PARALLEL, WATCH_EVERY, REPORT_SERVERS, PUBLISH_SERVER, RETRO_DAYS,
-                     CONDENSE_AT, LIBRARY, LIBRARY_SRC, LIBRARY_LOCAL, SQL_SERVERS, SITE)
+                     CONDENSE_AT, LIBRARY, LIBRARY_SRC, LIBRARY_LOCAL, SQL_SERVERS, SITE, EFFORTS)
 
 HERE = Path(__file__).parent
 app = FastAPI(title="SSRS Analytics Team", docs_url=None, redoc_url=None, openapi_url=None)
@@ -622,33 +622,35 @@ def reset(request: Request, aid: int):
 # ---------- agent edit / create ----------
 @app.get("/agents/{aid}/edit", response_class=HTMLResponse)
 def edit_form(request: Request, aid: int):
-    return render(request, "agent_edit.html", a=_agent(aid), models=MODELS, all_tools=ALL_TOOLS, new=False)
+    return render(request, "agent_edit.html", a=_agent(aid), models=MODELS, efforts=EFFORTS, all_tools=ALL_TOOLS, new=False)
 
 
 @app.get("/new-agent", response_class=HTMLResponse)
 def new_form(request: Request):
-    blank = dict(id=0, key="", name="", title="", emoji="🤖", model="sonnet", tools="Read,Glob,Grep,ReportIndex",
+    blank = dict(id=0, key="", name="", title="", emoji="🤖", model="sonnet", effort="medium", tools="Read,Glob,Grep,ReportIndex",
                  can_delegate=0, system_prompt=seed.COMMON + "\n" + seed.LEARNING_TEXT + seed.AUTONOMY_TEAM, enabled=1)
-    return render(request, "agent_edit.html", a=blank, models=MODELS, all_tools=ALL_TOOLS, new=True)
+    return render(request, "agent_edit.html", a=blank, models=MODELS, efforts=EFFORTS, all_tools=ALL_TOOLS, new=True)
 
 
 @app.post("/agents/{aid}/edit")
 def edit_save(aid: int, name: str = Form(...), title: str = Form(""), emoji: str = Form("🤖"),
-              model: str = Form("sonnet"), tools: list[str] = Form([]), can_delegate: str = Form(""),
+              model: str = Form("sonnet"), effort: str = Form(""), tools: list[str] = Form([]), can_delegate: str = Form(""),
               enabled: str = Form(""), system_prompt: str = Form(""), key: str = Form("")):
     t = ",".join(x for x in tools if x in ALL_TOOLS)
     cd, en = int(bool(can_delegate)), int(bool(enabled))
     if model not in MODELS:
         model = "sonnet"
+    if effort not in EFFORTS:      # not sent: keep what the agent has
+        effort = (db.one("select effort from agents where id=?", (aid,)) or {}).get("effort") or "medium"
     if aid == 0:
         key = "".join(c for c in (key or name).lower().replace(" ", "_") if c.isalnum() or c == "_")
         if not key or db.one("select id from agents where key=?", (key,)):
             return PlainTextResponse("Agent key missing or already used", status_code=400)
-        aid = db.x("insert into agents(key,name,title,emoji,model,tools,can_delegate,system_prompt,enabled) "
-                   "values(?,?,?,?,?,?,?,?,?)", (key, name, title, emoji, model, t, cd, system_prompt, en))
+        aid = db.x("insert into agents(key,name,title,emoji,model,effort,tools,can_delegate,system_prompt,enabled) "
+                   "values(?,?,?,?,?,?,?,?,?,?)", (key, name, title, emoji, model, effort, t, cd, system_prompt, en))
     else:
-        db.x("update agents set name=?,title=?,emoji=?,model=?,tools=?,can_delegate=?,system_prompt=?,enabled=?, "
-             "session_id=null where id=?", (name, title, emoji, model, t, cd, system_prompt, en, aid))
+        db.x("update agents set name=?,title=?,emoji=?,model=?,effort=?,tools=?,can_delegate=?,system_prompt=?,enabled=?, "
+             "session_id=null where id=?", (name, title, emoji, model, effort, t, cd, system_prompt, en, aid))
     return RedirectResponse(f"/agents/{aid}", status_code=303)
 
 
